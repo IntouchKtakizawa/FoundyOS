@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# Test output (screenshots under artifacts/pass-*.png are kept on purpose)
+artifacts/test-results/
+artifacts/playwright-report/
+playwright-report/
+test-results/
+
+# Logs and OS cruft
+*.log
+.DS_Store

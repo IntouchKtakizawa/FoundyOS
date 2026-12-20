@@ -1,0 +1,505 @@
+/* Responsive shell, window-container queries and compact layouts */
+
+.window__body {
+  container-type: inline-size;
+  container-name: window;
+}
+
+/* App layouts respond to the width of their own window */
+@container window (max-width: 760px) {
+  .files {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .files__sidebar {
+    display: none;
+  }
+
+  .files__toolbar-actions {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+    margin-left: 0;
+  }
+
+  .files__search {
+    flex: 1 1 7rem;
+    width: auto;
+    min-width: 5.5rem;
+    max-width: 16rem;
+  }
+
+  .files__storage-card {
+    display: none;
+  }
+}
+
+@container window (max-width: 720px) {
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .settings__nav {
+    flex-direction: row;
+    padding: 0.4rem 0.5rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .settings__profile,
+  .settings__nav-foot {
+    display: none;
+  }
+
+  .settings__nav-list {
+    flex-direction: row;
+    gap: 0.2rem;
+  }
+
+  .settings__nav-item {
+    width: auto;
+    padding: 0.45rem 0.65rem;
+    white-space: nowrap;
+  }
+
+  .monitor__charts,
+  .monitor__lower {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings__scroll {
+    padding: 1rem 1rem 1.25rem;
+  }
+}
+
+@container window (max-width: 600px) {
+  .settings__theme-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .theme-card {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.7rem;
+  }
+
+  .theme-card__preview {
+    flex: none;
+    width: 6.2rem;
+    height: 3.6rem;
+  }
+
+  .settings__selected-check {
+    top: 50%;
+    right: 0.8rem;
+    transform: translateY(-50%);
+  }
+
+  .settings__wallpapers {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .about-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .about-stat {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .about-stat svg {
+    margin-bottom: 0;
+  }
+
+  .file-row {
+    grid-template-columns: minmax(0, 1fr) 5.2rem;
+  }
+
+  .file-row > :nth-child(3) {
+    display: none;
+  }
+
+  .file-row--header span:first-child {
+    padding-left: 2.45rem;
+  }
+
+  .editor__doc {
+    max-width: 100%;
+    margin-left: 0;
+  }
+
+  .editor__status-stats {
+    display: none;
+  }
+
+  .editor__status-path {
+    max-width: 100%;
+  }
+}
+
+@container window (max-width: 520px) {
+  .snake__layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 0.6rem;
+    padding: 0.65rem;
+  }
+
+  .snake__side {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.5rem;
+    overflow: visible;
+  }
+
+  .snake__stats {
+    flex: 1 1 100%;
+  }
+
+  .snake__pause-button {
+    flex: 1;
+  }
+
+  .snake__scores {
+    flex: 2 1 10rem;
+  }
+
+  .snake__tip {
+    display: none;
+  }
+
+  .snake__overlay-card {
+    padding: 0.85rem 0.8rem 0.8rem;
+  }
+
+  .snake__overlay-card p {
+    font-size: 0.72rem;
+  }
+
+  .files__selection-actions {
+    flex-wrap: wrap;
+  }
+
+  .files__search {
+    max-width: none;
+  }
+}
+
+@container window (max-width: 420px) {
+  .files__toolbar {
+    padding: 0.45rem 0.5rem;
+  }
+
+  .files__content {
+    padding: 0.6rem;
+  }
+
+  .files__grid {
+    grid-template-columns: repeat(auto-fill, minmax(5.8rem, 1fr));
+  }
+
+  .files__status-path {
+    display: none;
+  }
+
+  .settings__scroll {
+    padding: 0.85rem 0.75rem 1.1rem;
+  }
+
+  .monitor__scroll {
+    padding: 0.8rem 0.75rem 1rem;
+  }
+
+  .monitor__table-row {
+    grid-template-columns: minmax(0, 1fr) 2.9rem 3.8rem;
+  }
+
+  .editor__gutter {
+    width: 2.4rem;
+    padding-right: 0.4rem;
+  }
+
+  .editor__toolbar .soft-button span {
+    display: none;
+  }
+
+  .editor__toolbar .soft-button {
+    padding: 0.3rem 0.5rem;
+  }
+}
+
+/* Viewport-level shell adjustments */
+@media (max-width: 760px) {
+  .topbar__workspace {
+    display: none;
+  }
+
+  .desktop__brand {
+    right: 1rem;
+    bottom: 5.8rem;
+  }
+
+  .desktop__brand span {
+    font-size: 1.35rem;
+  }
+
+  .notification-center {
+    top: 50px;
+    right: 0.5rem;
+    max-height: calc(100vh - 7rem);
+  }
+
+  .start-menu {
+    bottom: 5.6rem;
+    max-height: calc(100vh - 7.5rem);
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar {
+    padding: 0 0.35rem 0 0.3rem;
+  }
+
+  .topbar__brand {
+    padding: 0 0.3rem;
+  }
+
+  .topbar__brand-name {
+    display: none;
+  }
+
+  .topbar__date {
+    display: none;
+  }
+
+  .topbar__center time {
+    padding: 0.22rem 0.4rem;
+  }
+
+  .topbar__status {
+    display: none;
+  }
+
+  .desktop-icons {
+    top: 60px;
+    left: 8px;
+    gap: 0.15rem;
+    width: 88px;
+  }
+
+  .desktop-icon {
+    width: 88px;
+    padding: 0.3rem 0.1rem 0.25rem;
+    gap: 0.2rem;
+  }
+
+  .desktop-icon__tile {
+    width: 2.85rem;
+    height: 2.85rem;
+    border-radius: 0.85rem;
+  }
+
+  .desktop-icon__tile svg {
+    width: 23px;
+    height: 23px;
+  }
+
+  .desktop-icon__label {
+    padding: 0.08rem 0.25rem;
+    font-size: 0.64rem;
+  }
+
+  .desktop__brand {
+    display: none;
+  }
+
+  .start-menu {
+    bottom: 5.3rem;
+    width: calc(100vw - 0.8rem);
+    max-height: calc(100dvh - 8.25rem);
+    border-radius: 1.25rem;
+  }
+
+  .start__top {
+    padding: 0.9rem 0.9rem 0.75rem;
+    gap: 0.65rem;
+  }
+
+  .start__body {
+    padding: 0.8rem 0.85rem 0.9rem;
+  }
+
+  .start__pinned {
+    grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr));
+    gap: 0.25rem;
+  }
+
+  .start__footer {
+    padding: 0.55rem 0.9rem;
+  }
+
+  .start__footer-hint {
+    display: none;
+  }
+
+  .start__search-kbd {
+    display: none;
+  }
+
+  .notification-center {
+    right: 0.4rem;
+    width: calc(100vw - 0.8rem);
+    max-height: calc(100vh - 6.2rem);
+  }
+
+  .dock {
+    gap: 0.05rem;
+    padding: 0.35rem 0.4rem;
+    border-radius: 1.15rem;
+  }
+
+  .dock__divider {
+    display: none;
+  }
+
+  .dock__apps {
+    gap: 0;
+  }
+
+  .dock__start {
+    width: 42px;
+    height: 44px;
+  }
+
+  .dock__item {
+    width: 44px;
+    height: 46px;
+  }
+
+  .dock__start .brand-mark {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  .dock__item .app-icon {
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 11px !important;
+  }
+
+  .dock__item .app-icon svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .dock__start:hover,
+  .dock__item:hover {
+    transform: translateY(-3px);
+  }
+
+  .dock__tooltip {
+    display: none;
+  }
+
+  .dialog {
+    width: 100%;
+    padding: 1.1rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .dock__start {
+    width: 36px;
+    height: 40px;
+  }
+
+  .dock__item {
+    width: 39px;
+    height: 42px;
+  }
+
+  .dock__start .brand-mark {
+    width: 31px !important;
+    height: 31px !important;
+  }
+
+  .dock__item .app-icon {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 10px !important;
+  }
+
+  .dock__item .app-icon svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .dock {
+    padding: 0.3rem;
+  }
+
+  .files__toolbar-actions .soft-button {
+    padding: 0.35rem 0.5rem;
+    font-size: 0.72rem;
+  }
+
+  .settings__accents {
+    justify-content: space-between;
+  }
+}
+
+@media (max-height: 560px) {
+  .desktop-icons {
+    top: 56px;
+    gap: 0.1rem;
+  }
+
+  .desktop-icon {
+    padding: 0.25rem 0.1rem;
+    gap: 0.15rem;
+  }
+
+  .desktop-icon__tile {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 0.75rem;
+  }
+
+  .desktop-icon__tile svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .start-menu {
+    bottom: 4.8rem;
+    max-height: calc(100vh - 5.8rem);
+  }
+
+  .start__greeting span {
+    display: none;
+  }
+
+  .start__top {
+    padding-top: 0.75rem;
+  }
+
+  .notification-center {
+    max-height: calc(100vh - 4rem);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  .desktop-icons {
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: 240px;
+    top: 52px;
+    left: 10px;
+  }
+}
