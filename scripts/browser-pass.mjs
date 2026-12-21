@@ -33,7 +33,7 @@ await page.waitForTimeout(200);
 await shot('start-search');
 await page.keyboard.press('Escape');
 
-const apps = ['files', 'terminal', 'editor', 'calculator', 'monitor', 'settings', 'snake'];
+const apps = ['files', 'terminal', 'editor', 'calculator', 'monitor', 'settings', 'snake', 'tasks'];
 for (const app of apps) {
   await page.getByTestId(`dock-${app}`).click();
   await page.waitForTimeout(550);

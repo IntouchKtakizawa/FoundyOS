@@ -1,112 +1,170 @@
 # FoundyOS — Handoff
 
-FoundyOS is a browser-based desktop OS simulator: a macOS × Windows 11–style shell with original branding, glass surfaces, animated wallpapers, a dock, a Start menu with app/file search, a notification centre, light/dark themes, and seven working apps. Everything runs locally in the browser — no accounts, network calls, paid APIs or credentials.
+FoundyOS 2.0 “Glasswave” is a local-first browser desktop environment: glass surfaces, a DevFoundy-style accent system, animated wallpapers, a dock, a Command Center, a real working window manager, a virtual filesystem (FoundyFS) with Trash and backups, eight working apps and installable PWA support. Everything runs in the browser — no accounts, network calls, paid APIs or credentials.
 
-Stack: React 19, TypeScript (strict), Vite 8, Zustand, lucide-react, plain CSS. Tests: Vitest (unit) and Playwright (headless Chromium only).
+Stack: React 19, TypeScript (strict), Vite 8, Zustand, lucide-react, plain CSS. Tests: Vitest (jsdom) and Playwright (headless Chromium). Lint: ESLint 9 flat config.
 
-Repository: <https://github.com/IntouchKtakizawa/FoundyOS> (branch `main`). `README.md` is the short introduction; this file is the detailed handoff.
+Repository: <https://github.com/IntouchKtakizawa/FoundyOS> (branch `main`). `README.md` is the introduction; this file is the detailed handoff. The 2.0 overhaul is implemented as uncommitted working-tree changes on top of commit `6bb279d` (nothing was committed, pushed or deployed).
 
 ## Run it
 
 ```bash
 npm install
-npm run dev          # http://127.0.0.1:5173
-npm test             # Vitest unit tests
-npm run test:e2e     # Playwright, headless, reuses or starts the dev server on :5173
+npm run dev          # http://127.0.0.1:5173 (service worker is NOT registered in dev)
+npm run lint
 npm run typecheck
-npm run build        # tsc -b && vite build → dist/
-npm run preview      # serves dist/ on http://127.0.0.1:4173
-node scripts/browser-pass.mjs   # optional: refresh artifacts/pass-*.png (set FOUNDYOS_URL to target preview)
+npm test             # Vitest
+npm run build        # tsc -b && vite build → dist/ (includes manifest, sw.js, icons)
+npm run preview      # serves dist/ on http://127.0.0.1:4173 (service worker registers here)
+npm run test:e2e     # Playwright, headless; reuses or starts the dev server on :5173
+FOUNDYOS_URL=http://127.0.0.1:4173 node scripts/browser-pass.mjs   # optional screenshots + console smoke
 ```
 
-## What is implemented
+## Implementation status
 
-### Desktop shell
-- **Desktop** with four animated wallpapers (Aurora, Sunset, Ocean, Forest), a desktop brand mark, and four shortcuts (Files, Projects, Welcome.md, To do.txt). Shortcuts are single-click selectable and open with double-click or Enter/Space. Right-clicking the desktop opens a context menu: Open Files, Open Terminal, Open Settings, switch light/dark theme, Change wallpaper (opens Settings → Appearance) and Minimize all windows.
-- **Top bar**: Start button, workspace label, live local clock (date + 12-hour time), search button, decorative network/sound/battery indicators, light/dark toggle, notification bell with unread badge.
-- **Dock**: Start button plus the seven apps, with tooltips, running/active indicators, click-to-launch, and click-to-focus.
-- **Windows**: open from the dock, Start menu, desktop or notifications. Each app has at most one window; opening again focuses it (and can pass launch data, e.g. "open this file here"). Drag by the title bar, resize from all eight edges/corners, minimise, maximise/restore (button or double-click on the title bar), close. Focus and z-order follow clicks, with the top visible window becoming active. Geometry is clamped to the work area (below the top bar, above the dock) and re-clamped when the viewport changes.
-- **Start menu** (dock Start button, top-bar button, or `Ctrl/Cmd + K`): pinned apps, recent files/folders, live search across apps and every file/folder in the virtual filesystem, keyboard highlight navigation (arrow keys, Enter, Escape), and empty state. File results open in Text Editor; folders open Files at that location.
-- **Notification centre**: unread count, per-item read state, "mark all as read", "clear all", empty state, Escape to close. Clicking a notification marks it read and, if it belongs to an app, opens/focuses that app. File and editor actions in the apps add notifications at the top.
-- **Themes and accessibility**: dark, light, and "system" (follows the OS colour scheme live), five accent colours, four wallpapers, plus reduce motion, high contrast, large text, and reduce transparency. All are applied as `data-*` attributes on `<html>` and CSS variables.
-- **Persistence**: theme/accent/wallpaper/accessibility settings, the whole virtual filesystem, notifications and Snake high scores are saved in `localStorage` under `foundyos.state.v1` (versioned, defensively parsed, each slice falls back independently if corrupt). Window layout, open windows and terminal history are session-only and are never written to storage.
+### Completed and verified
 
-### Apps
-- **Files**: sidebar of places (Home, Desktop, Documents, Downloads, Pictures, Projects, Music) and drives; breadcrumb navigation with back/forward/up and history; grid and list views; search of the current folder (case-insensitive, matches part of a name); create folder, create file, rename, delete (always behind a confirmation dialog), item context menu; double-click opens files in Text Editor and navigates into folders; new text files can open straight in the editor. Rejects empty names, names with slashes, and duplicates with inline errors.
-- **Terminal** (`foundysh`): `help`, `ls [-a] [path]`, `cd [path]`, `pwd`, `mkdir [-p] <name>`, `touch <file>`, `echo <text>` (with `>` / `>>` to write files), `cat`, `rm [-rf]`, `rmdir`, `tree [path]`, `clear`, `whoami`, `date`, `neofetch`. Command recall with ArrowUp/ArrowDown, Tab completion of commands and paths, `Ctrl+L` to clear, and a prompt that follows the working folder. Paths can be absolute, relative (`..`) or use `~`. It operates on the same virtual filesystem as Files and Text Editor. (There is no `mv`, `cp`, piping or globbing.)
-- **Text Editor**: multi-tab editing of files from the virtual filesystem, dirty indicator, `Ctrl/Cmd + S` save, Save, Save as (choose name and folder, duplicate-name error), open another file, unsaved-changes confirmation when switching tabs/closing/opening another file, line/word counts, draft for untitled documents.
-- **Calculator**: keypad and full keyboard support, `+ − × ÷ ^`, parentheses, unary sign, postfix `%`, decimals, live result preview, chained calculations after `=`, backspace, `AC`/Escape, friendly errors (e.g. divide by zero) and a 3-entry history.
-- **System Monitor**: scrolling CPU and memory charts with labelled axes, stat tiles, and a simulated process table. Clearly marked **"Simulated data"** with an in-app notice; pause/resume control.
-- **Settings**: Appearance (theme, accent, wallpaper), Accessibility (four toggles), About & data (version info, reset settings to defaults, clear all FoundyOS data with confirmation that wipes storage and reloads). Changes apply instantly and persist.
-- **Snake**: canvas game on a 20×20 board with growing speed, food, win state, pause (button, Space, P or Escape), auto-pause when another window takes focus, keyboard focus returning to the game when Snake becomes the active window, game-over/win overlay, persistent top-10 high-score list (top five shown, best-first), and "Clear high scores" with confirmation.
+#### Shell / desktop
+- Desktop: four animated wallpapers (Aurora, Sunset, Ocean, Forest) plus custom uploaded wallpaper (≤1.1 MB, stored as a `data:image/*` URL), brand “FoundyOS · Glasswave 2.0”, four desktop shortcuts (single-click select, double-click/Enter/Space open), right-click desktop menu (Open Files/Terminal/Settings, switch light/dark theme, Change wallpaper → Settings, Minimize all windows).
+- Top bar: Start, workspace label, live clock, Command Center button, **real** online/offline indicator (`network-status`), theme toggle, notifications with unread badge, Do Not Disturb indicator (`dnd-indicator`). Decorative sound/battery icons were removed.
+- Dock: Start + eight apps (Files, Terminal, Text Editor, Calculator, System Monitor, Settings, Snake, Tasks), tooltips, running/active indicators. Shrinks at ≤440 px and ≤360 px so it fits narrow phone viewports.
+- Command Center (Start menu, `Ctrl/Cmd+K`, top bar button): pinned apps (8), recent files, search over apps, files/folders, settings sections and actions. Actions: toggle theme, next wallpaper, toggle DND, minimize all windows, open keyboard shortcuts. Arrow keys + Enter navigation, Escape to close, empty state with reset.
+- Notifications: unread badge, per-item read, mark all read, clear history, in-app actions, Do Not Disturb (suppresses new notifications, shows a note in the centre and a top bar indicator), Escape/backdrop close.
+- Appearance: dark/light/system theme, five accent presets + custom hex accent, wallpapers, reduce motion, high contrast, larger text, reduce transparency, interface scale 90–125%, dock size small/medium/large.
+- Shell banners: persistence failure (`persistence-banner`, readable quota/unavailable message, cleared by the next successful save) and service-worker update ready (`update-banner` + “Reload to update”).
+- Phone layout: shell root uses `overflow: clip`; dock fits 8 apps; Start menu/windows fit 390 × 844 without horizontal scrolling.
 
-### Responsive and polish
-- Desktop-first layout, with container queries so each app reflows to its own window width (not just the viewport): Files drops its sidebar and switches to compact rows, Settings turns its section nav into a horizontally scrolling row and stacks theme/wallpaper cards, Snake stacks board and stats, System Monitor stacks charts, the editor simplifies its toolbar.
-- At phone widths (≈390 px) the dock shrinks and stays on screen, the Start menu and notification centre span the viewport, and the page never scrolls horizontally.
-- Motion: window open/restore/close transitions, Start menu and notification pop-ins, wallpaper drift, hover lifts; all disabled by the reduce-motion setting.
+#### Window manager
+- Drag, eight-edge resize, minimize, maximize/restore (button or double-click), close, focus/z-order, geometry clamped to the work area and re-clamped on viewport changes.
+- Snapping: drag to left/right edge shows a snap preview portal (`snap-preview-left|right|maximize`) and snaps on release; drag to top maximizes; `Ctrl/Cmd + Alt + ←/→` snaps; too-narrow work areas fill instead of splitting. Repeated snaps preserve the original `restoreRect`; moving/resizing clears `snapped`.
+- Keyboard: `Ctrl/Cmd + Alt + ↑` maximizes, `↓` restores a maximized window or minimizes, `Ctrl/Cmd + Alt + Tab` cycles focus through visible windows (skips minimized). `data-snapped`, `data-maximized`, `data-minimized`, `data-active` reflect state.
+- Opt-in session restore (Settings → Desktop & dock): when enabled, window layout is written under `session` and rehydrated on reload clamped to the work area, preserving snapped/minimized/maximized state and skipping unknown apps. Off by default; session changes never write storage while off.
 
-## Simulated, virtual or decorative (not real system data)
-- **System Monitor figures** (CPU, memory, charts, processes) are generated locally for demonstration and never measure the real device or browser. This is stated in the app UI and by a badge.
-- **The filesystem is virtual**: it lives only in this browser's `localStorage`. Files are not written to disk. It starts seeded with demo folders and files (Welcome.md, Getting Started.txt, Ideas.txt, hello.txt, Palette.txt, To do.txt).
-- **Top-bar network, sound and battery icons are decorative** indicators, not live status.
-- **Notifications are in-app only** — nothing is sent to the operating system; there are no push notifications or sounds.
-- **The terminal is a simulation** of a shell over the virtual filesystem (no processes, pipes, globbing, or real commands).
-- **Snake high-score dates** show "Mon D" of the local timestamp when the run finished.
+#### FoundyFS (virtual filesystem)
+- Shared API (`src/lib/vfs.ts`) with store actions; folders/files, nested paths, create/rename/write/read/search, copy (recursive, new ids, cycle protection, auto-rename), move (cycle protection), duplicate, permanent delete (`deleteNode`/`fsDeleteNode`/Terminal `rm`), Trash (`trashNode`, `restoreFromTrash` with auto-rename on clash, `deleteFromTrash`, `emptyTrash`, trash-aware reads/search/rename/write), favorites, size accounting.
+- Storage envelope unchanged: key `foundyos.state.v1`, `version: 1`. New fields are optional and omitted when unused/default: `favorites?`, `tasks?`, `session?`, and optional settings (`interfaceScale`, `customAccent`, `dockSize`, `sessionRestore`, `doNotDisturb`, `customWallpaper`). Old snapshots load unchanged; `sanitizeSettings` for legacy input still returns the original seven keys.
+- Defensive validation on load and backup import (cycles, dangling parents, invalid trash markers, limits).
+- Backups: separate envelope `format: 'foundyos-backup'`, `version: 1`, `MAX_BACKUP_BYTES = 2_000_000`; export downloads JSON, import shows a preview (counts, export date, source version, file name) and requires confirmation; cancel preserves data; invalid/oversized files show readable errors. Session is included only when session restore is on.
 
-## Known limitations / remaining issues
-- Window layout (positions, sizes, maximised/minimised state, open windows) is intentionally session-only; a reload returns to a clean desktop. Only the durable slices listed above persist.
-- On phone-width windows the Settings section tabs scroll horizontally inside the window (all three are reachable, but the last tab may start partly off-screen). The Files sidebar is hidden below a 760 px window width; places are reached via the breadcrumb/Home instead.
-- Nothing exists until the first durable change (theme, setting, file, notification or score) — on a brand-new browser `localStorage` has no `foundyos.state.v1` key until then. This is deliberate: opening and moving windows never writes storage.
-- End-to-end coverage runs in headless Chromium only (Playwright default); Firefox/WebKit and real touch devices were not tested. Responsive tests emulate a 390 × 844 viewport, not a real phone.
-- Snake is verified through its state, overlay, HUD and persistence (including a deterministic game-over). Canvas pixels (snake/fruit drawing) are not asserted; sound is not implemented.
-- No ESLint/Prettier config is included; type safety is enforced by strict `tsc` and the test suites.
-- Fonts use local system stacks (Inter / SF Pro / Segoe UI style), so typography varies slightly by operating system. There are no web-font downloads.
+#### Apps
+- **Files (Foundy Explorer)**: places, favorites sidebar, Trash mode (`trash-item-*`, `trash-restore-*`, `trash-delete-*`, `files-empty-trash`), breadcrumbs, back/forward/up, grid/list views, sorting (name asc/desc, modified, size; folders first), current-folder search, new folder/file, rename, duplicate, delete to Trash with confirmation, properties dialog with Download, image preview dialog, uploads (text/images ≤1.2 MB, up to 12 per batch), drag-to-move files onto folders, keyboard Enter to open, mobile Places drawer below 760 px window width. Note: delete is now “Move to Trash”; Terminal `rm` stays permanent.
+- **Terminal (`foundysh` 1.1)**: up to 6 tabs with independent cwd, output, history and input; commands `help`, `ls [-a] [path]`, `cd`, `pwd`, `mkdir [-p]`, `touch`, `echo` (`>`/`>>`), `cat`, `cp [-r]`, `mv`, `rm [-rf]`, `rmdir`, `grep [-in]`, `find [-name]`, `head [-n]`, `tail [-n]`, `wc`, `tree`, `history`, `sysinfo`, `whoami`, `date`, `neofetch`, `theme <dark|light|system>`, `clear`; per-tab ↑/↓ history, Tab completion of commands and paths with candidate listing, `Ctrl+L` clear, prompt follows cwd. `theme` updates the real theme setting; `sysinfo` reports FoundyFS stats + browser-reported viewport/online and says it does not control the real device.
+- **Text Editor**: unchanged (multi-tab text editing, dirty tracking, `Ctrl/Cmd+S`, Save as, unsaved-change prompts, document counts).
+- **Tasks (new)**: composer (title, priority high/medium/low, category, due date), validation, list with priority/category/due labels and overdue marker, filters (status all/open/done, priority, category), search, clear completed, delete; resets the composer after add; persisted; 500-task cap; empty state for no tasks and no filter matches.
+- **Settings**: eight sections — Appearance, Desktop & dock, Display, Accessibility, Notifications, Storage, Backup & recovery, About & system. Controls listed under Shell/FoundyFS above; plus storage breakdown (real counts + snapshot bytes), browser storage estimate when supported, empty Trash with confirmation, clear notification history, export/import backup, system info, shortcut list, reset settings to defaults, clear all data (confirmation wipes the key and reloads). All controls change real behaviour.
+- **System Monitor**: replaced simulated charts permanently. Shows FoundyOS-internal metrics (open windows with Close/Restart, FoundyFS files/folders/bytes/Trash/tasks/favorites, session uptime, version, stored notifications/scores, in-app errors) and clearly labelled browser-reported metrics (viewport, online, CPU cores, device memory, storage estimate, navigation timing). Explains what a web page cannot measure. No fabricated CPU/RAM/network data.
+- **Calculator**: unchanged (keypad + keyboard, operators, parentheses, percent, live preview, history, friendly errors). Removed a dead `OPERATOR_LABELS` constant.
+- **Snake**: unchanged (canvas 20×20, growing speed, pause/auto-pause, focus handling, persistent top-10 scores, clear with confirmation).
 
-## Verification (last run: 20 Dec 2026, headless Chromium, production build checked)
+#### PWA and deployment
+- `vite.config.ts` uses `base: './'` so `dist/` works from any sub-path (GitHub Pages compatible static hosting).
+- `index.html`: manifest link, apple-touch-icon, description/meta, theme-color updated with theme.
+- `public/manifest.webmanifest`: name/short_name FoundyOS, `start_url: './'`, `scope: './'`, `display: standalone`, icons (SVG any, 192 PNG, 512 PNG, 512 maskable PNG).
+- `public/sw.js`: cache `foundyos-v2.0.0`; precaches app shell; network-first navigations with cache fallback; cache-first assets; removes old caches on activate; `SKIP_WAITING` message for safe update.
+- `src/lib/pwa.ts`: registers `/sw.js` only when `import.meta.env.PROD`; dispatches `foundyos:update-ready` when a waiting worker exists; `applyUpdate()` posts `SKIP_WAITING` and reloads.
+- Verified against the production preview (`vite preview`, port 4173): service worker reached `activated`, scope `http://127.0.0.1:4173/`, cache `foundyos-v2.0.0` created, page controlled after reload.
+
+#### Engineering / quality
+- ESLint 9 flat config (`eslint.config.js`) covering TS/TSX (recommended + React hooks rules), JS/MJS and the service worker; `npm run lint` passes with 0 problems.
+- CI workflow `.github/workflows/ci.yml`: Node 22, `npm ci`, lint, typecheck, unit tests, build, install Chromium, E2E, upload Playwright report on failure. (Not executed on GitHub from this environment — only the local steps were run.)
+- Docs: `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/architecture.md`, `docs/filesystem.md`, `docs/app-development.md`, `docs/keyboard-shortcuts.md`, `docs/privacy.md`, `docs/roadmap.md`, this file.
+- Error logging: `src/lib/errorLog.ts` installs `error` and `unhandledrejection` listeners and feeds the System Monitor error list.
+- Screenshots: `artifacts/pass-*.png` regenerated from the 2.0 production preview (desktop, Command Center, search, 8 apps incl. Tasks, notifications, light theme Files/Settings, phone views), 0 console errors/warnings, 0 page errors.
+
+### Not implemented (honest list — also in `docs/roadmap.md`)
+- Additional spec apps: Foundy Notes (rich text/Markdown; Text Editor handles plain-text/Markdown source), Foundy Code (syntax highlighting, sandboxed preview), Foundy Paint, Foundy Media, Foundy Photos, Foundy Calendar, Foundy Browser.
+- Foundy App Center (manifest pages, enable/disable, permissions UI, default app associations).
+- Desktop widgets, draggable desktop icons persisted positions, virtual desktops/workspaces, lock screen, boot animation, onboarding, separate quick-settings panel.
+- Local user profiles, optional auth/sync.
+- IndexedDB storage (still localStorage), virtualised large lists, lazy-loaded apps/code splitting (single ~443 kB JS chunk).
+- Files multi-selection / keyboard range selection; file “Recents” list; upload drag-and-drop onto window.
+- Fuzzy (typo tolerant) search; Command Center is substring matching.
+- Custom PWA install button (`beforeinstallprompt` not used; browser default install UI only).
+- Content-Security-Policy; Firefox/WebKit Playwright projects; Prettier.
+
+## Architectural decisions
+
+- **Single store + pure libraries**: `src/store/useOS.ts` is the only stateful hub; `src/lib/*` stays pure and testable (vfs, storage, backup, terminal, errorLog, color, format, version, pwa).
+- **Additive persistence**: keep `foundyos.state.v1` / `version: 1`; omit empty optional slices so the legacy key set (`fs`, `notifications`, `settings`, `snakeScores`, `version`) is unchanged until a feature is used. `updateSettings` deletes optional keys equal to defaults so snapshots match sanitize output.
+- **Session is opt-in**: window layout writes only when `settings.sessionRestore === true`; the existing “shell changes never write storage” behaviour is preserved by default.
+- **Trash on nodes**: trashed state is a `trashedAt` timestamp on the trashed root and inherited through ancestors; avoids a second storage structure and survives validation.
+- **Backups are separate envelopes**: independent format/version from storage so corrupt or future backups are rejected with clear messages; accepted data is always re-sanitized.
+- **Real metrics only**: System Monitor rewrite removed simulated CPU/RAM; existing simulated E2E tests were replaced with real-metric assertions.
+- **Service worker hand-written** and registered only in production; no PWA plugin dependency.
+- **CSS tokens + `overhaul.css`** imported last: adds all 2.0 styles without rewriting the existing token system; container queries continue to drive app-level responsiveness.
+- **Version**: app `2.0.0`, codename “Glasswave”, `SHELL_VERSION = 1.1`.
+
+## Verification results (run 21 Dec 2026 on this machine, headless Chromium)
 
 | Check | Command | Result |
 | --- | --- | --- |
-| TypeScript | `npm run typecheck` | passes, 0 errors |
-| Unit tests | `npm test` (Vitest) | 6 files, **197 passed** |
-| End-to-end | `npm run test:e2e` (Playwright, headless) | **46 passed**, 0 failed (~1.9 min) |
-| Production build | `npm run build` | passes; `dist/index.html` 0.72 kB, CSS 84.04 kB (16.43 kB gzip), JS 357.50 kB (108.39 kB gzip) |
-| Preview smoke | `npm run preview` + `FOUNDYOS_URL=http://127.0.0.1:4173 node scripts/browser-pass.mjs` | 18 screenshots captured, **0 console errors or warnings**, no page errors |
+| Lint | `npm run lint` | pass, 0 problems |
+| TypeScript | `npm run typecheck` | pass, 0 errors |
+| Unit tests | `npm test` | **262 passed** in 10 files (197 existing + 65 new) |
+| End-to-end | `npm run test:e2e` | **60 passed**, 0 failed (~2.7 min) |
+| Production build | `npm run build` | pass; `dist/index.html` 0.97 kB (0.50 kB gzip), CSS 102.03 kB (19.42 kB gzip), JS 443.27 kB (129.24 kB gzip); `dist/` includes manifest, `sw.js`, icons |
+| Dependency audit | `npm audit --audit-level=high` | 0 vulnerabilities (after adding ESLint dev dependencies) |
+| Preview smoke / screenshots | `FOUNDYOS_URL=http://127.0.0.1:4173 node scripts/browser-pass.mjs` | 19 screenshots written, `issues []` (no console errors/warnings, no page errors) |
+| Service worker (preview) | headless script on `http://127.0.0.1:4173` | active + controlling; cache `foundyos-v2.0.0`; controlled after reload |
+| Visual check | inspected desktop/System Monitor/Tasks/Settings screenshots | coherent layout, dock with 8 apps, no overlap observed in those views |
 
-### E2E coverage by spec
-- `e2e/shell.spec.ts` (7) — desktop load, theme toggle, window open/focus/drag/resize/minimise/maximise/restore/double-click/close, drag clamping, session changes never write storage, desktop shortcuts, desktop context menu.
-- `e2e/start-menu.spec.ts` (7) — open/close from dock and top bar, pinned apps, recent files, search + empty state + Enter, arrow-key navigation, folder result opens Files at that folder, `Ctrl/Cmd + K`.
-- `e2e/files.spec.ts` (5) — navigation (folders, places, history, breadcrumbs), create/validate/rename/delete, new file opens in Text Editor + item context menu, search + list view, persistence across reload.
-- `e2e/terminal.spec.ts` (6) — welcome/prompt, core commands kept in sync with Files and Text Editor, unknown commands and errors, `help`, `clear` + history recall, folders/removal/`tree`.
-- `e2e/editor.spec.ts` (3) — edit + `Ctrl/Cmd + S` + persistence + notification, discard prompt + Save as, opening another file with unsaved changes.
-- `e2e/calculator.spec.ts` (3) — keypad + history, keyboard/parentheses/powers/percent/sign/decimals/backspace, divide-by-zero error and recovery.
-- `e2e/monitor-settings.spec.ts` (6) — System Monitor simulated labelling + live animation, pause/resume; Settings theme/accent/wallpaper, accessibility attributes + reduced motion, persistence across reload, reset + clear-all-data.
-- `e2e/notifications.spec.ts` (4) — unread state + Escape/toggle, click-to-read and open app, mark all read + clear + reload, app actions add notifications.
-- `e2e/snake.spec.ts` (3) — start/pause (Space and button)/resume/auto-pause on focus loss/keyboard focus returns when refocused, deterministic zero-score game over saves nothing, seeded high scores + clear with confirmation + reload.
-- `e2e/responsive.spec.ts` (2) — 390 × 844 viewport: dock/Start menu/editor fit without horizontal scrolling and search opens a file; Files CRUD, Calculator and Settings (scrolling tab row, stacked theme cards) usable in phone-width windows.
+Not run: GitHub Actions workflow (no remote run), Firefox/WebKit browsers, real touch devices, Lighthouse/performance profiling, CSP validation.
 
-Every E2E test also fails if the page logs a `console.error` or throws an uncaught error. `e2e/helpers.ts` holds the shared fixtures (`gotoDesktop`, `launchFromDock`, `stableBox`, `seedPersisted`, `readPersisted`, …). E2E HTML reports, traces and failure screenshots are written under `artifacts/test-results` and `artifacts/playwright-report`.
+### E2E coverage (60 tests, 16 spec files)
+- `shell.spec.ts` (7) — shell basics, window drag/resize/min/max/close, clamping, storage untouched by window moves, desktop shortcuts and context menu.
+- `start-menu.spec.ts` (7) — open/close, pinned apps, recent files, search/empty state/Enter, folder result, `Ctrl/Cmd+K`.
+- `files.spec.ts` (5) — navigation, CRUD + validation, new file/context menu, search/list, persistence.
+- `files-v2.spec.ts` (2) — Trash move/restore/delete forever/empty subtree; favorites, properties, sorting, search, text+image uploads, editor open and image preview.
+- `terminal.spec.ts` (6) — welcome/prompt, core commands synced with Files/Editor, errors, help, clear/history, folders/tree/rm.
+- `terminal-v2.spec.ts` (3) — tabs with independent cwd/output; cp/mv/grep/find/head/tail/wc/history/sysinfo/neofetch/theme and unsafe move errors; Tab completion and candidate listing.
+- `editor.spec.ts` (3) — edit/save/persistence/notification, discard/Save as, switching with unsaved changes.
+- `calculator.spec.ts` (3) — keypad/history, keyboard/expressions, divide-by-zero.
+- `monitor-settings.spec.ts` (4) — System Monitor real internal metrics and browser-reported/empty-error states; Settings theme/accent/wallpaper, accessibility + persistence, reset + clear all.
+- `notifications.spec.ts` (4) — unread/Escape/toggle, click-to-read/open app, mark all read + clear + reload, app actions.
+- `snake.spec.ts` (3) — start/pause/resume/auto-pause/focus, deterministic game over, seeded scores + clear + reload.
+- `responsive.spec.ts` (2) — 390 × 844 layout: dock/Start/editor fit; Files (sidebar hidden, CRUD), Calculator, Settings usable.
+- `tasks.spec.ts` (2) — add/validate/filter/search/complete/clear/persist; reload persistence and delete.
+- `windows-v2.spec.ts` (4) — keyboard snap/maximize/cycle/minimize; titlebar drag snap preview; opt-in session restore across reload (and default off); Command Center settings/actions and persistence error banner.
+- `settings-v2.spec.ts` (2) — custom accent, wallpaper upload/validation/remove, dock size, interface scale, DND, clear notifications, storage breakdown; backup export (download + parse), import preview/cancel/confirm, invalid file error, crafted import + empty Trash.
+- `pwa.spec.ts` (1) — manifest link + contents + all icons served, favicon, `sw.js` content, service-worker support.
 
-### Unit tests (`tests/`, Vitest + jsdom)
-`calculator.test.ts`, `snake.test.ts`, `storage.test.ts`, `store.test.ts`, `terminal.test.ts`, `vfs.test.ts` — cover the expression evaluator, Snake step/tick/scoring rules, storage parsing/sanitising/fallbacks, the Zustand store (windows, focus, clamp, notifications, scores, reset/clear), every terminal command and error path, and virtual filesystem helpers.
+Every E2E test fails on `console.error` or uncaught page errors via the auto fixture in `e2e/helpers.ts`.
 
-### Screenshots
-`artifacts/pass-*.png` were regenerated from the production preview build: desktop (dark and light), Start menu + search, each of the seven apps, notifications, light Files/Settings, and the 390 × 844 phone views (desktop, Start menu, Files, Calculator).
+### Unit tests (262 tests, 10 files)
+- Existing: `calculator.test.ts`, `snake.test.ts`, `storage.test.ts`, `store.test.ts`, `terminal.test.ts`, `vfs.test.ts` (197, all still passing unchanged).
+- New: `trash.test.ts` (trash/restore/auto-rename/delete/empty/copy/move/duplicate/sizes), `backup.test.ts` (envelope, preview, round-trip, legacy data, malformed/version/size rejection, sanitisation of hostile slices), `terminal-extra.test.ts` (new commands, flags, errors, sysinfo/theme/help, `completeInput`), `store-v2.test.ts` (snapping/cycling, openSettings, Trash/copy/move/favorites actions, tasks CRUD/cap/persistence, DND, session persistence + hydration, import filtering, save error reporting, optional settings sanitisation).
+
+## Known bugs / quirks
+- None known that fail tests. Quirks worth knowing:
+  - `sanitizeSettings` clamps `interfaceScale` to 85–125 even if the saved value was invalid-but-numeric; non-numeric values fall back to default.
+  - Files sort ties for `size-desc` fall back to name A–Z (all folders have size 0, so folders appear A–Z in that mode).
+  - Settings sidebar subtitle truncates with ellipsis at default width (cosmetic).
+  - Window animations briefly scale a window on open/restore; tests use stable bounding boxes.
+  - The Start menu search matches substrings of concatenated label/keyword text, so a query like “toggle theme” does not match “Toggle light and dark theme”; use “theme” or “toggle light”.
+  - Importing a file directly from another app’s temporary path shows that basename in the preview (expected File API behaviour).
+- Repo state: all changes are uncommitted in the working tree; run `git status` / `git diff` before continuing.
+
+## Recommended next steps
+Follow `docs/roadmap.md`: (1) code splitting + bundle measurement; (2) Notes with sanitised Markdown preview; (3) Code editor with sandboxed preview after evaluating CodeMirror cost; (4) Calendar; (5) App Center metadata/enable-disable; (6) desktop icons/workspaces/quick settings; (7) local profiles; (8) IndexedDB migration for large files; (9) CSP, Firefox/WebKit projects, audit gate in CI; (10) Files multi-selection and virtualised lists. Bump to 2.1.0 for additive features, 3.0.0 if storage format or app runtime changes.
 
 ## Project map
 
 ```
-index.html, public/favicon.svg      entry page and original favicon
-src/main.tsx, src/App.tsx           bootstrap, wallpaper, shell, global shortcuts (Ctrl/Cmd+K, Escape)
-src/types.ts                        shared domain types (settings, filesystem, windows, notifications, scores)
-src/config/apps.ts, layout.ts       app registry (sizes, icons, metadata) and work-area constants
-src/store/useOS.ts                  single typed Zustand store + durable-state subscription
-src/lib/                            pure logic: calculator, snake, terminal, vfs, storage, defaultData, color, ids
-src/hooks/useResolvedTheme.ts       resolves "system" theme from prefers-color-scheme
-src/components/                     TopBar, Dock, StartMenu, NotificationCenter, DesktopIcons, WindowLayer, WindowFrame, AppIcon, BrandMark
-src/apps/                           FileManager, Terminal, TextEditor, Calculator, SystemMonitor, Settings, Snake
-src/styles/                         base tokens/themes, shell, apps, extra-apps, responsive (container queries + viewport media queries)
-tests/                              Vitest unit tests (6 files, 197 tests)
-e2e/                                Playwright specs (10 spec files, 46 tests) + helpers
-scripts/browser-pass.mjs            headless screenshot/console smoke helper → artifacts/pass-*.png
-playwright.config.ts, vite.config.ts, tsconfig.json
+index.html, public/                entry page, favicon, manifest.webmanifest, sw.js, icons/
+src/main.tsx, src/App.tsx          bootstrap, error logging, SW registration, shell, global shortcuts, banners
+src/types.ts                       shared domain types
+src/config/apps.ts, layout.ts      app registry + work-area constants
+src/store/useOS.ts                 Zustand store, window manager state, persistence + session hydration
+src/lib/                           vfs, storage, backup, terminal, errorLog, pwa, version, color, format, defaultData, ids, calculator, snake
+src/hooks/useResolvedTheme.ts      system theme resolution
+src/components/                    TopBar, Dock, StartMenu (Command Center), NotificationCenter, DesktopIcons, WindowLayer, WindowFrame, AppIcon, BrandMark
+src/apps/                          FileManager, Terminal, TextEditor, Calculator, SystemMonitor, Settings, Snake, Tasks
+src/styles/                        base tokens, shell, apps, extra-apps, overhaul.css (2.0), responsive
+tests/                             Vitest (10 files, 262 tests)
+e2e/                               Playwright (16 spec files, 60 tests) + helpers
+scripts/browser-pass.mjs           headless screenshot + console smoke helper → artifacts/pass-*.png
+docs/                              architecture, filesystem, app-development, keyboard-shortcuts, privacy, roadmap
+.github/workflows/ci.yml           CI workflow
+eslint.config.js, playwright.config.ts, vite.config.ts, tsconfig.json
+README.md, HANDOFF.md, CHANGELOG.md, CONTRIBUTING.md, SECURITY.md
 ```

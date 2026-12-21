@@ -29,6 +29,7 @@ export function NotificationCenter({ onClose }: NotificationCenterProps) {
   const markNotificationRead = useOS((state) => state.markNotificationRead);
   const markAllNotificationsRead = useOS((state) => state.markAllNotificationsRead);
   const clearNotifications = useOS((state) => state.clearNotifications);
+  const doNotDisturb = useOS((state) => state.settings.doNotDisturb === true);
 
   const unreadCount = notifications.filter((note) => !note.read).length;
 
@@ -74,6 +75,13 @@ export function NotificationCenter({ onClose }: NotificationCenterProps) {
           </button>
         </div>
       </header>
+
+      {doNotDisturb && (
+        <div className="notification-center__dnd" role="status" data-testid="notifications-dnd">
+          <BellOff size={15} aria-hidden="true" />
+          <span>Do Not Disturb is on. New notifications are paused.</span>
+        </div>
+      )}
 
       <div className="notification-center__list" data-testid="notifications-list">
         {notifications.length === 0 ? (

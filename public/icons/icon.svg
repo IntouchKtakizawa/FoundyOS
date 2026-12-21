@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="FoundyOS icon">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1b2350"/>
+      <stop offset="55%" stop-color="#0d1230"/>
+      <stop offset="100%" stop-color="#050713"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffb066"/>
+      <stop offset="50%" stop-color="#f97316"/>
+      <stop offset="100%" stop-color="#c2410c"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="392" cy="120" r="150" fill="#38bdf8" opacity="0.16"/>
+  <circle cx="120" cy="400" r="170" fill="#8b5cf6" opacity="0.18"/>
+  <rect x="96" y="96" width="320" height="320" rx="84" fill="url(#accent)"/>
+  <path d="M212 168h124v40H258v48h66v40h-66v62h-46z" fill="#0b1022"/>
+  <circle cx="338" cy="368" r="26" fill="#0b1022" opacity="0.85"/>
+</svg>

@@ -11,6 +11,7 @@ export interface PersistedNode {
   content: string;
   createdAt: number;
   updatedAt: number;
+  trashedAt?: number;
 }
 
 export interface PersistedSnapshot {
@@ -26,6 +27,17 @@ export interface PersistedSnapshot {
     read: boolean;
   }>;
   snakeScores: Array<{ id: string; score: number; date: number }>;
+  favorites?: string[];
+  tasks?: Array<{
+    id: string;
+    title: string;
+    done: boolean;
+    priority: string;
+    category: string;
+    dueDate: string | null;
+    createdAt: number;
+  }>;
+  session?: Array<Record<string, unknown>>;
 }
 
 /**

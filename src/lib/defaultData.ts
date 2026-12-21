@@ -10,6 +10,11 @@ export const DEFAULT_SETTINGS: Settings = {
   reduceTransparency: false,
 };
 
+export const DEFAULT_INTERFACE_SCALE = 100;
+export const DEFAULT_DOCK_SIZE = 'medium' as const;
+export const INTERFACE_SCALE_MIN = 85;
+export const INTERFACE_SCALE_MAX = 125;
+
 const BASE_TIME = Date.UTC(2026, 0, 12, 9, 30, 0);
 
 interface SeedFile {

@@ -1,48 +1,49 @@
 import { STORAGE_KEY, expect, gotoDesktop, launchFromDock, test } from './helpers';
 
 test.describe('System Monitor', () => {
-  test('is clearly labelled as simulated and animates its figures', async ({ page }) => {
+  test('shows live FoundyOS and browser-reported metrics without fabricated values', async ({ page }) => {
     await gotoDesktop(page);
     await launchFromDock(page, 'monitor');
 
     const app = page.getByTestId('monitor-app');
-    await expect(page.getByTestId('monitor-sim-badge')).toHaveText('Simulated data');
-    await expect(app).toContainText('Simulation mode:');
-    await expect(app).toContainText('do not measure your real device');
-    await expect(page.getByRole('img', { name: /^Simulated CPU usage, currently \d/ })).toBeVisible();
-    await expect(page.getByRole('img', { name: /^Simulated memory usage, currently \d/ })).toBeVisible();
-    await expect(page.getByTestId('monitor-toggle')).toContainText('Pause simulation');
+    await expect(page.getByTestId('monitor-live-badge')).toHaveText('Live metrics');
+    await expect(page.getByTestId('monitor-notice')).toContainText('a web page cannot read CPU, GPU or system memory usage');
+    await expect(app).not.toContainText('Simulated data');
 
-    const cpu = page.getByTestId('monitor-cpu-value');
-    const ram = page.getByTestId('monitor-ram-value');
-    const readValues = async () => `${await cpu.textContent()}|${await ram.textContent()}`;
+    // FoundyOS internal metrics: the monitor itself is the only open window.
+    await expect(page.getByTestId('monitor-open-count')).toHaveText('1');
+    await expect(page.getByTestId('monitor-window-monitor')).toBeVisible();
+    await expect(page.getByTestId('monitor-fs-bytes')).toContainText(/B|KB|MB/);
+    await expect(page.getByTestId('monitor-uptime')).toHaveText(/^\d{2}:\d{2}:\d{2}$/);
+    await expect(page.getByTestId('monitor-fs-stats')).toContainText('Files');
 
-    // Values update every second while the simulation is running.
-    const initial = await readValues();
-    await expect.poll(readValues, { timeout: 8000, intervals: [250, 250, 500, 500] }).not.toBe(initial);
+    // Browser-reported environment values come from the real browser.
+    await expect(page.getByTestId('monitor-viewport')).toContainText('1440 × 900');
+    await expect(page.getByTestId('monitor-online')).toHaveText('Online');
+    await expect(page.getByTestId('monitor-device-memory')).toContainText(/GB|Not reported/);
+    await expect(page.getByTestId('monitor-no-errors')).toContainText('No uncaught errors were recorded');
   });
 
-  test('pauses and resumes the simulation on demand', async ({ page }) => {
+  test('closes and restarts apps from the open-windows list', async ({ page }) => {
     await gotoDesktop(page);
     await launchFromDock(page, 'monitor');
+    await launchFromDock(page, 'files');
+    await expect(page.getByTestId('window-files')).toBeVisible();
 
-    const cpu = page.getByTestId('monitor-cpu-value');
-    const ram = page.getByTestId('monitor-ram-value');
-    const toggle = page.getByTestId('monitor-toggle');
-    const readValues = async () => `${await cpu.textContent()}|${await ram.textContent()}`;
+    // Bring the monitor back to the front, then close Files from its window list.
+    await launchFromDock(page, 'monitor');
+    await expect(page.getByTestId('monitor-open-count')).toHaveText('2');
+    await page.getByTestId('monitor-close-files').click();
+    await expect(page.getByTestId('window-files')).toHaveCount(0);
+    await expect(page.getByTestId('monitor-open-count')).toHaveText('1');
 
-    await toggle.click();
-    await expect(toggle).toContainText('Resume simulation');
-
-    // Let any tick that was already in flight land, then confirm the figures hold still.
-    await page.waitForTimeout(1200);
-    const frozen = await readValues();
-    await page.waitForTimeout(1600);
-    expect(await readValues()).toBe(frozen);
-
-    await toggle.click();
-    await expect(toggle).toContainText('Pause simulation');
-    await expect.poll(readValues, { timeout: 8000, intervals: [250, 250, 500] }).not.toBe(frozen);
+    // Launch Files again, then restart it from the monitor and confirm it stays open and active.
+    await launchFromDock(page, 'files');
+    await launchFromDock(page, 'monitor');
+    await page.getByTestId('monitor-restart-files').click();
+    await expect(page.getByTestId('window-files')).toBeVisible();
+    await expect(page.getByTestId('window-files')).toHaveAttribute('data-active', 'true');
+    await expect(page.getByTestId('monitor-open-count')).toHaveText('2');
   });
 });
 

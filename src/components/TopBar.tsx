@@ -1,4 +1,4 @@
-import { BatteryMedium, Bell, Moon, Search, Sun, Volume2, Wifi } from 'lucide-react';
+import { Bell, BellOff, Moon, Search, Sun, Wifi, WifiOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ResolvedTheme } from '../types';
 import { BrandMark } from './BrandMark';
@@ -8,6 +8,8 @@ interface TopBarProps {
   notificationsOpen: boolean;
   unreadCount: number;
   resolvedTheme: ResolvedTheme;
+  online: boolean;
+  doNotDisturb: boolean;
   onToggleStart: () => void;
   onOpenSearch: () => void;
   onToggleNotifications: () => void;
@@ -28,6 +30,8 @@ export function TopBar({
   notificationsOpen,
   unreadCount,
   resolvedTheme,
+  online,
+  doNotDisturb,
   onToggleStart,
   onOpenSearch,
   onToggleNotifications,
@@ -44,7 +48,7 @@ export function TopBar({
           type="button"
           className={`topbar__brand ${startOpen ? 'is-active' : ''}`}
           onClick={onToggleStart}
-          aria-label="Open Start menu"
+          aria-label="Open Start menu and command center"
           aria-haspopup="dialog"
           aria-expanded={startOpen}
           data-testid="start-button"
@@ -67,17 +71,33 @@ export function TopBar({
           type="button"
           className="topbar__icon-button topbar__search-button"
           onClick={onOpenSearch}
-          aria-label="Search apps and files"
-          title="Search apps and files (Ctrl/Cmd + K)"
+          aria-label="Open command center"
+          title="Command center (Ctrl/Cmd + K)"
           data-testid="topbar-search"
         >
           <Search size={17} aria-hidden="true" />
         </button>
-        <div className="topbar__status" aria-label="Network, sound and battery indicators" title="Network, sound and battery">
-          <Wifi size={16} aria-hidden="true" />
-          <Volume2 size={16} aria-hidden="true" />
-          <BatteryMedium size={18} aria-hidden="true" />
-        </div>
+        {doNotDisturb && (
+          <span
+            className="topbar__status topbar__status--dnd"
+            data-testid="dnd-indicator"
+            role="status"
+            aria-label="Do Not Disturb is on"
+            title="Do Not Disturb is on"
+          >
+            <BellOff size={15} aria-hidden="true" />
+          </span>
+        )}
+        <span
+          className={`topbar__status ${online ? '' : 'topbar__status--offline'}`}
+          data-testid="network-status"
+          role="status"
+          aria-label={online ? 'Network: online' : 'Network: offline'}
+          title={online ? 'Your browser reports an online connection' : 'Your browser reports no network connection'}
+        >
+          {online ? <Wifi size={16} aria-hidden="true" /> : <WifiOff size={16} aria-hidden="true" />}
+          {!online && <span className="topbar__offline-label">Offline</span>}
+        </span>
         <button
           type="button"
           className="topbar__icon-button"

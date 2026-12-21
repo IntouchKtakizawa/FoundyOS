@@ -1,163 +1,161 @@
 import {
   Activity,
-  Cpu,
-  FlaskConical,
+  AppWindow,
+  CircleAlert,
+  Globe,
   HardDrive,
   MemoryStick,
-  Pause,
-  Play,
+  Monitor,
+  RefreshCw,
+  Square,
   Timer,
+  Trash2,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { APPS, APP_ORDER } from '../config/apps';
+import { getWorkArea } from '../config/layout';
+import { clearErrors, getErrors, subscribeErrors } from '../lib/errorLog';
+import { formatBytesSafe as formatBytes } from '../lib/format';
+import { buildPersistedState, useOS } from '../store/useOS';
+import { getTrashedNodes, isNodeTrashed, totalContentBytes } from '../lib/vfs';
+import { FOUNDYOS_VERSION } from '../lib/version';
+import { AppIcon } from '../components/AppIcon';
 
-const HISTORY_LENGTH = 48;
-const SIMULATED_RAM_GB = 16;
-const SIMULATED_CORES = 8;
-
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
-const round1 = (value: number) => Math.round(value * 10) / 10;
-
-function initialSeries(length: number, base: number, amplitude: number, phase: number): number[] {
-  return Array.from({ length }, (_, index) => {
-    const value =
-      base +
-      Math.sin((index + phase) / 4.2) * amplitude +
-      Math.sin((index + phase) / 1.7) * amplitude * 0.35;
-    return round1(clamp(value, 3, 97));
-  });
+interface NavTiming {
+  domContentLoaded?: number;
+  load?: number;
 }
 
 function formatUptime(totalSeconds: number): string {
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = Math.floor(totalSeconds % 60);
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const seconds = safe % 60;
   return [hours, minutes, seconds].map((part) => String(part).padStart(2, '0')).join(':');
 }
 
-interface ProcessSeed {
-  name: string;
-  detail: string;
-  weight: number;
-  memory: number;
+function readNavigationTiming(): NavTiming {
+  if (typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') return {};
+  const entries = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+  const entry = entries[0];
+  if (!entry) return {};
+  return {
+    domContentLoaded: Math.round(entry.domContentLoadedEventEnd),
+    load: Math.round(entry.loadEventEnd || entry.duration),
+  };
 }
 
-const PROCESS_SEEDS: ProcessSeed[] = [
-  { name: 'Glass Compositor', detail: 'Window rendering', weight: 0.34, memory: 412 },
-  { name: 'foundysh', detail: 'Terminal session', weight: 0.05, memory: 86 },
-  { name: 'Files Indexer', detail: 'Virtual filesystem', weight: 0.12, memory: 148 },
-  { name: 'Text Editor', detail: 'Document buffer', weight: 0.1, memory: 196 },
-  { name: 'Snake', detail: 'Arcade runtime', weight: 0.16, memory: 124 },
-  { name: 'System Monitor', detail: 'Simulation engine', weight: 0.08, memory: 110 },
-  { name: 'Notification Service', detail: 'Background helper', weight: 0.04, memory: 64 },
-];
-
-interface MetricChartProps {
-  values: number[];
-  gradientId: string;
-  tone: 'cpu' | 'ram';
-  label: string;
-}
-
-function MetricChart({ values, gradientId, tone, label }: MetricChartProps) {
-  const width = 600;
-  const height = 180;
-  const count = Math.max(1, values.length - 1);
-  const points = values.map((value, index) => {
-    const x = (index / count) * width;
-    const y = height - 7 - (clamp(value, 0, 100) / 100) * (height - 14);
-    return [x, y] as const;
-  });
-  const line = points
-    .map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`)
-    .join(' ');
-  const area = `${line} L${width},${height} L0,${height} Z`;
-
-  return (
-    <div className={`monitor__chart monitor__chart--${tone}`}>
-      <div className="monitor__chart-grid" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <span />
-      </div>
-      <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={label}>
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="currentColor" stopOpacity="0.4" />
-            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <path d={area} fill={`url(#${gradientId})`} />
-        <path
-          d={line}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.4"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      </svg>
-      <div className="monitor__chart-axis" aria-hidden="true">
-        <span>100%</span>
-        <span>50%</span>
-        <span>0%</span>
-      </div>
-    </div>
-  );
+interface StorageEstimateState {
+  supported: boolean;
+  usage?: number;
+  quota?: number;
 }
 
 export function SystemMonitor() {
-  const [running, setRunning] = useState(true);
-  const [tick, setTick] = useState(0);
-  const [cpuHistory, setCpuHistory] = useState<number[]>(() => initialSeries(HISTORY_LENGTH, 43, 11, 2));
-  const [ramHistory, setRamHistory] = useState<number[]>(() => initialSeries(HISTORY_LENGTH, 57, 5, 7));
+  const windows = useOS((state) => state.windows);
+  const activeWindowId = useOS((state) => state.activeWindowId);
+  const fs = useOS((state) => state.fs);
+  const settings = useOS((state) => state.settings);
+  const notifications = useOS((state) => state.notifications);
+  const favorites = useOS((state) => state.favorites);
+  const tasks = useOS((state) => state.tasks);
+  const snakeScores = useOS((state) => state.snakeScores);
+
+  const errors = useSyncExternalStore(subscribeErrors, getErrors, getErrors);
+  const [now, setNow] = useState(() => Date.now());
+  const [estimate, setEstimate] = useState<StorageEstimateState>({ supported: true });
+  const [viewport, setViewport] = useState(() => ({
+    width: typeof window === 'undefined' ? 0 : window.innerWidth,
+    height: typeof window === 'undefined' ? 0 : window.innerHeight,
+    dpr: typeof window === 'undefined' ? 1 : window.devicePixelRatio,
+  }));
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [timing] = useState<NavTiming>(() => readNavigationTiming());
 
   useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => {
-      setTick((value) => value + 1);
-      setCpuHistory((previous) => {
-        const last = previous[previous.length - 1] ?? 42;
-        const phase = Date.now() / 7000;
-        const target = 45 + Math.sin(phase) * 17 + Math.sin(phase * 2.7) * 6;
-        const next = clamp(last + (target - last) * 0.26 + (Math.random() - 0.5) * 15, 4, 96);
-        return [...previous.slice(1), round1(next)];
-      });
-      setRamHistory((previous) => {
-        const last = previous[previous.length - 1] ?? 57;
-        const target = 58 + Math.sin(Date.now() / 13000) * 6.5;
-        const next = clamp(last + (target - last) * 0.18 + (Math.random() - 0.5) * 1.4, 38, 86);
-        return [...previous.slice(1), round1(next)];
-      });
-    }, 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [running]);
+  }, []);
 
-  const cpu = cpuHistory[cpuHistory.length - 1] ?? 0;
-  const ram = ramHistory[ramHistory.length - 1] ?? 0;
-  const ramUsed = (ram / 100) * SIMULATED_RAM_GB;
-  const uptimeSeconds = 4 * 3600 + 12 * 60 + 8 + tick;
+  useEffect(() => {
+    const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio });
+    const goOnline = () => setOnline(true);
+    const goOffline = () => setOnline(false);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+    };
+  }, []);
 
-  const cores = useMemo(
-    () =>
-      Array.from({ length: SIMULATED_CORES }, (_, index) => {
-        const jitter = Math.sin(tick * 0.7 + index * 1.9) * 11 + (index % 3 - 1) * 4;
-        return round1(clamp(cpu + jitter, 2, 99));
-      }),
-    [cpu, tick],
-  );
+  useEffect(() => {
+    const storage = typeof navigator === 'undefined' ? undefined : navigator.storage;
+    if (!storage || typeof storage.estimate !== 'function') {
+      setEstimate({ supported: false });
+      return;
+    }
+    let cancelled = false;
+    storage
+      .estimate()
+      .then((result) => {
+        if (!cancelled) setEstimate({ supported: true, usage: result.usage, quota: result.quota });
+      })
+      .catch(() => {
+        if (!cancelled) setEstimate({ supported: false });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const processes = useMemo(
-    () =>
-      PROCESS_SEEDS.map((seed, index) => ({
-        ...seed,
-        cpu: round1(clamp(cpu * seed.weight * (0.82 + 0.36 * Math.abs(Math.sin(tick * 0.5 + index))), 0.1, 99)),
-        memory: Math.round(seed.memory + Math.sin(tick * 0.4 + index * 1.3) * 14),
-      })).sort((a, b) => b.cpu - a.cpu),
-    [cpu, tick],
-  );
+  const metrics = useMemo(() => {
+    const nodes = Object.values(fs.nodes);
+    const activeNodes = nodes.filter((node) => !isNodeTrashed(fs, node.id));
+    const persisted = buildPersistedState({
+      settings,
+      fs,
+      notifications,
+      snakeScores,
+      favorites,
+      tasks,
+      windows: [],
+    });
+    const snapshot = JSON.stringify(persisted);
+    const snapshotBytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(snapshot).length : snapshot.length * 2;
+    return {
+      activeFiles: activeNodes.filter((node) => node.type === 'file').length,
+      activeFolders: activeNodes.filter((node) => node.type === 'folder').length - 1,
+      trashItems: getTrashedNodes(fs).length,
+      contentBytes: totalContentBytes(fs),
+      snapshotBytes,
+      openWindows: windows.length,
+      minimized: windows.filter((window) => window.minimized).length,
+      runningApps: windows.filter((window) => !window.minimized).length,
+    };
+  }, [fs, settings, notifications, snakeScores, favorites, tasks, windows]);
+
+  const uptimeSeconds = (now - performance.timeOrigin) / 1000;
+  const memoryGb =
+    typeof navigator !== 'undefined' && 'deviceMemory' in navigator
+      ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+      : undefined;
+  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined;
+
+  const closeApp = useCallback((appId: (typeof APP_ORDER)[number]) => {
+    useOS.getState().closeWindow(appId);
+  }, []);
+
+  const restartApp = useCallback((appId: (typeof APP_ORDER)[number]) => {
+    const store = useOS.getState();
+    store.closeWindow(appId);
+    store.openApp(appId, { area: getWorkArea() });
+  }, []);
+
+  const ordered = useMemo(() => [...windows].sort((a, b) => b.z - a.z), [windows]);
+  const suspendedApps = APP_ORDER.filter((appId) => !windows.some((window) => window.appId === appId));
 
   return (
     <div className="monitor" data-testid="monitor-app">
@@ -166,140 +164,260 @@ export function SystemMonitor() {
           <div>
             <div className="monitor__title-row">
               <h2>System Monitor</h2>
-              <span className="monitor__sim-badge" data-testid="monitor-sim-badge">
-                <FlaskConical size={13} aria-hidden="true" />
-                Simulated data
+              <span className="monitor__sim-badge monitor__sim-badge--live" data-testid="monitor-live-badge">
+                <Activity size={13} aria-hidden="true" />
+                Live metrics
               </span>
             </div>
-            <p>Animated performance metrics generated by the FoundyOS simulator.</p>
+            <p>Real figures measured by FoundyOS or reported by this browser. Updated every second.</p>
           </div>
-          <button
-            type="button"
-            className="soft-button"
-            onClick={() => setRunning((value) => !value)}
-            data-testid="monitor-toggle"
-          >
-            {running ? <Pause size={15} aria-hidden="true" /> : <Play size={15} aria-hidden="true" />}
-            <span>{running ? 'Pause simulation' : 'Resume simulation'}</span>
-          </button>
         </header>
 
-        <div className="monitor__notice" role="note">
+        <div className="monitor__notice monitor__notice--live" role="note" data-testid="monitor-notice">
           <Activity size={16} aria-hidden="true" />
           <span>
-            <strong>Simulation mode:</strong> these CPU, memory and process figures are generated locally
-            for demonstration. They do not measure your real device.
+            <strong>What FoundyOS can and cannot measure:</strong> a web page cannot read CPU, GPU or system
+            memory usage. FoundyOS measures its own windows, virtual storage and errors, and shows browser-reported
+            values (viewport, storage estimate, device information) where the browser provides them.
           </span>
         </div>
 
         <div className="monitor__charts">
-          <section className="monitor__card monitor__metric" aria-labelledby="monitor-cpu-heading">
+          <section className="monitor__card monitor__metric" aria-labelledby="monitor-open-heading">
             <div className="monitor__metric-head">
               <div className="monitor__metric-label">
                 <span className="monitor__metric-icon monitor__metric-icon--cpu">
-                  <Cpu size={17} aria-hidden="true" />
+                  <AppWindow size={17} aria-hidden="true" />
                 </span>
                 <div>
-                  <h3 id="monitor-cpu-heading">CPU usage</h3>
-                  <small>All simulated cores</small>
+                  <h3 id="monitor-open-heading">Open apps &amp; windows</h3>
+                  <small>FoundyOS internal</small>
                 </div>
               </div>
               <div className="monitor__metric-value">
-                <strong data-testid="monitor-cpu-value">{cpu.toFixed(1)}%</strong>
-                <span className={running ? 'is-live' : 'is-paused'}>{running ? 'Live simulation' : 'Paused'}</span>
+                <strong data-testid="monitor-open-count">{metrics.openWindows}</strong>
+                <span>{metrics.runningApps} visible · {metrics.minimized} minimized</span>
               </div>
             </div>
-            <MetricChart
-              values={cpuHistory}
-              gradientId="monitor-cpu-gradient"
-              tone="cpu"
-              label={`Simulated CPU usage, currently ${cpu.toFixed(1)} percent`}
-            />
+            {ordered.length === 0 ? (
+              <p className="monitor__empty" data-testid="monitor-no-windows">
+                No apps are open. Launch an app from the dock to see it here.
+              </p>
+            ) : (
+              <div className="monitor__table monitor__table--windows" role="table" aria-label="Open windows">
+                <div className="monitor__table-row monitor__table-row--head" role="row">
+                  <span role="columnheader">App</span>
+                  <span role="columnheader">State</span>
+                  <span role="columnheader">Actions</span>
+                </div>
+                {ordered.map((window) => {
+                  const app = APPS[window.appId];
+                  return (
+                    <div className="monitor__table-row" role="row" key={window.appId} data-testid={`monitor-window-${window.appId}`}>
+                      <span className="monitor__process-name" role="cell">
+                        <AppIcon appId={window.appId} size={26} />
+                        <span>
+                          <strong>{app.name}</strong>
+                          <small>
+                            {window.width}×{window.height}
+                            {activeWindowId === window.appId && !window.minimized ? ' · active' : ''}
+                          </small>
+                        </span>
+                      </span>
+                      <span role="cell">
+                        {window.minimized ? 'Minimized' : window.maximized ? 'Maximized' : window.snapped ? `Snapped ${window.snapped}` : 'Open'}
+                      </span>
+                      <span role="cell" className="monitor__row-actions">
+                        <button
+                          type="button"
+                          className="soft-button"
+                          onClick={() => closeApp(window.appId)}
+                          aria-label={`Close ${app.name}`}
+                          data-testid={`monitor-close-${window.appId}`}
+                        >
+                          <Square size={13} aria-hidden="true" />
+                          Close
+                        </button>
+                        <button
+                          type="button"
+                          className="soft-button"
+                          onClick={() => restartApp(window.appId)}
+                          aria-label={`Restart ${app.name}`}
+                          data-testid={`monitor-restart-${window.appId}`}
+                        >
+                          <RefreshCw size={13} aria-hidden="true" />
+                          Restart
+                        </button>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
-          <section className="monitor__card monitor__metric" aria-labelledby="monitor-ram-heading">
+          <section className="monitor__card monitor__metric" aria-labelledby="monitor-fs-heading">
             <div className="monitor__metric-head">
               <div className="monitor__metric-label">
                 <span className="monitor__metric-icon monitor__metric-icon--ram">
-                  <MemoryStick size={17} aria-hidden="true" />
+                  <HardDrive size={17} aria-hidden="true" />
                 </span>
                 <div>
-                  <h3 id="monitor-ram-heading">Memory</h3>
-                  <small>{SIMULATED_RAM_GB} GB simulated RAM</small>
+                  <h3 id="monitor-fs-heading">FoundyFS storage</h3>
+                  <small>FoundyOS internal · virtual filesystem</small>
                 </div>
               </div>
               <div className="monitor__metric-value">
-                <strong data-testid="monitor-ram-value">{ram.toFixed(1)}%</strong>
-                <span>
-                  {ramUsed.toFixed(1)} GB of {SIMULATED_RAM_GB} GB
-                </span>
+                <strong data-testid="monitor-fs-bytes">{formatBytes(metrics.snapshotBytes)}</strong>
+                <span>saved snapshot size</span>
               </div>
             </div>
-            <MetricChart
-              values={ramHistory}
-              gradientId="monitor-ram-gradient"
-              tone="ram"
-              label={`Simulated memory usage, currently ${ram.toFixed(1)} percent`}
-            />
+            <ul className="monitor__stats-list" data-testid="monitor-fs-stats">
+              <li><span>Files</span><strong>{metrics.activeFiles}</strong></li>
+              <li><span>Folders</span><strong>{metrics.activeFolders}</strong></li>
+              <li><span>File contents</span><strong>{formatBytes(metrics.contentBytes)}</strong></li>
+              <li><span>Items in Trash</span><strong>{metrics.trashItems}</strong></li>
+              <li><span>Tasks</span><strong>{tasks.length}</strong></li>
+              <li><span>Favorites</span><strong>{favorites.length}</strong></li>
+            </ul>
           </section>
         </div>
 
         <div className="monitor__lower">
-          <section className="monitor__card monitor__cores" aria-labelledby="monitor-cores-heading">
+          <section className="monitor__card monitor__cores" aria-labelledby="monitor-uptime-heading">
             <div className="monitor__section-head">
-              <h3 id="monitor-cores-heading">Simulated cores</h3>
-              <span>{SIMULATED_CORES} logical</span>
+              <h3 id="monitor-uptime-heading">FoundyOS session</h3>
+              <span>Since this page loaded</span>
             </div>
-            <div className="monitor__core-list">
-              {cores.map((value, index) => (
-                <div className="monitor__core" key={index}>
-                  <span className="monitor__core-name">Core {index + 1}</span>
-                  <div className="monitor__core-track">
-                    <div
-                      className="monitor__core-fill"
-                      style={{ width: `${value}%`, '--core-level': value } as CSSProperties}
-                    />
-                  </div>
-                  <span className="monitor__core-value">{Math.round(value)}%</span>
-                </div>
-              ))}
-            </div>
+            <ul className="monitor__stats-list" data-testid="monitor-session-stats">
+              <li>
+                <span><Timer size={14} aria-hidden="true" /> Session uptime</span>
+                <strong data-testid="monitor-uptime">{formatUptime(uptimeSeconds)}</strong>
+              </li>
+              <li>
+                <span>FoundyOS version</span>
+                <strong>{FOUNDYOS_VERSION}</strong>
+              </li>
+              <li>
+                <span>Notifications stored</span>
+                <strong>{notifications.length}</strong>
+              </li>
+              <li>
+                <span>Snake scores stored</span>
+                <strong>{snakeScores.length}</strong>
+              </li>
+              <li>
+                <span>Apps available</span>
+                <strong>{APP_ORDER.length}</strong>
+              </li>
+            </ul>
+            {suspendedApps.length > 0 && (
+              <p className="monitor__hint">
+                Not open: {suspendedApps.map((appId) => APPS[appId].name).join(', ')}
+              </p>
+            )}
           </section>
 
-          <section className="monitor__card monitor__processes" aria-labelledby="monitor-process-heading">
+          <section className="monitor__card monitor__processes" aria-labelledby="monitor-browser-heading">
             <div className="monitor__section-head">
-              <h3 id="monitor-process-heading">Simulated processes</h3>
-              <span>{processes.length} shown</span>
+              <h3 id="monitor-browser-heading">Browser-reported environment</h3>
+              <span>Provided by this browser</span>
             </div>
-            <div className="monitor__table" role="table" aria-label="Simulated processes">
+            <div className="monitor__table monitor__table--env" role="table" aria-label="Browser environment">
               <div className="monitor__table-row monitor__table-row--head" role="row">
-                <span role="columnheader">Process</span>
-                <span role="columnheader">CPU</span>
-                <span role="columnheader">Memory</span>
+                <span role="columnheader">Metric</span>
+                <span role="columnheader">Value</span>
               </div>
-              {processes.map((process) => (
-                <div className="monitor__table-row" role="row" key={process.name}>
-                  <span className="monitor__process-name" role="cell">
-                    <span className="monitor__process-dot" aria-hidden="true" />
-                    <span>
-                      <strong>{process.name}</strong>
-                      <small>{process.detail}</small>
-                    </span>
-                  </span>
-                  <span role="cell">{process.cpu.toFixed(1)}%</span>
-                  <span role="cell">{process.memory} MB</span>
-                </div>
-              ))}
+              <div className="monitor__table-row" role="row">
+                <span role="cell"><Monitor size={14} aria-hidden="true" /> Viewport</span>
+                <span role="cell" data-testid="monitor-viewport">{viewport.width} × {viewport.height} @ {viewport.dpr}x</span>
+              </div>
+              <div className="monitor__table-row" role="row">
+                <span role="cell"><Globe size={14} aria-hidden="true" /> Connection</span>
+                <span role="cell" data-testid="monitor-online">{online ? 'Online' : 'Offline'}</span>
+              </div>
+              <div className="monitor__table-row" role="row">
+                <span role="cell">Language</span>
+                <span role="cell">{typeof navigator === 'undefined' ? 'Unknown' : navigator.language}</span>
+              </div>
+              <div className="monitor__table-row" role="row">
+                <span role="cell">Logical processors</span>
+                <span role="cell" data-testid="monitor-cores">{typeof cores === 'number' ? cores : 'Not reported'}</span>
+              </div>
+              <div className="monitor__table-row" role="row">
+                <span role="cell"><MemoryStick size={14} aria-hidden="true" /> Approx. device memory</span>
+                <span role="cell" data-testid="monitor-device-memory">
+                  {typeof memoryGb === 'number' ? `${memoryGb} GB (approximate, browser-reported)` : 'Not reported by this browser'}
+                </span>
+              </div>
+              <div className="monitor__table-row" role="row">
+                <span role="cell">Site storage estimate</span>
+                <span role="cell" data-testid="monitor-storage-estimate">
+                  {estimate.supported
+                    ? typeof estimate.usage === 'number' && typeof estimate.quota === 'number'
+                      ? `${formatBytes(estimate.usage)} used of ${formatBytes(estimate.quota)}`
+                      : 'Checking…'
+                    : 'Not reported by this browser'}
+                </span>
+              </div>
+              <div className="monitor__table-row" role="row">
+                <span role="cell">Page load timing</span>
+                <span role="cell" data-testid="monitor-timing">
+                  {timing.load !== undefined ? `${timing.load} ms load · ${timing.domContentLoaded ?? '—'} ms DOM ready` : 'Not reported'}
+                </span>
+              </div>
+              <div className="monitor__table-row" role="row">
+                <span role="cell">Platform</span>
+                <span role="cell" className="monitor__platform" title={typeof navigator === 'undefined' ? '' : navigator.userAgent}>
+                  {typeof navigator === 'undefined' ? 'Unknown' : navigator.platform || 'Not reported'}
+                </span>
+              </div>
             </div>
           </section>
         </div>
 
+        <section className="monitor__card monitor__errors" aria-labelledby="monitor-errors-heading">
+          <div className="monitor__section-head">
+            <h3 id="monitor-errors-heading">
+              <CircleAlert size={15} aria-hidden="true" /> Application errors
+            </h3>
+            <span data-testid="monitor-error-count">{errors.length} recorded</span>
+            <button
+              type="button"
+              className="soft-button"
+              onClick={clearErrors}
+              disabled={errors.length === 0}
+              data-testid="monitor-clear-errors"
+            >
+              <Trash2 size={13} aria-hidden="true" />
+              Clear
+            </button>
+          </div>
+          {errors.length === 0 ? (
+            <p className="monitor__empty" data-testid="monitor-no-errors">
+              No uncaught errors were recorded in this session.
+            </p>
+          ) : (
+            <ul className="monitor__error-list" data-testid="monitor-error-list">
+              {errors.map((entry) => (
+                <li key={entry.id}>
+                  <strong>{entry.source === 'unhandledrejection' ? 'Promise rejection' : entry.source === 'error' ? 'Uncaught error' : 'App error'}</strong>
+                  <span>{entry.message}</span>
+                  <time dateTime={new Date(entry.time).toISOString()}>
+                    {new Date(entry.time).toLocaleTimeString()}
+                  </time>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
         <div className="monitor__footer">
           <span>
-            <Timer size={14} aria-hidden="true" /> Simulated uptime {formatUptime(uptimeSeconds)}
+            <Timer size={14} aria-hidden="true" /> Updates every second
           </span>
           <span>
-            <HardDrive size={14} aria-hidden="true" /> Sample {Math.max(1, tick + 1)} · 1 second interval
+            <HardDrive size={14} aria-hidden="true" /> FoundyOS internal and browser-reported metrics only
           </span>
         </div>
       </div>

@@ -4,6 +4,7 @@ import {
   Calculator,
   FolderOpen,
   Gamepad2,
+  ListChecks,
   NotebookPen,
   Settings,
   SquareTerminal,
@@ -93,6 +94,16 @@ export const APPS: Record<AppId, AppDefinition> = {
     defaultSize: { width: 580, height: 700 },
     minSize: { width: 420, height: 580 },
   },
+  tasks: {
+    id: 'tasks',
+    name: 'Tasks',
+    description: 'Plan tasks with due dates, priorities and categories',
+    icon: ListChecks,
+    tile: 'linear-gradient(145deg, #fdba74 0%, #f97316 52%, #c2410c 100%)',
+    glow: 'rgba(249, 115, 22, 0.42)',
+    defaultSize: { width: 880, height: 600 },
+    minSize: { width: 460, height: 380 },
+  },
 };
 
 export const APP_ORDER: AppId[] = [
@@ -103,4 +114,5 @@ export const APP_ORDER: AppId[] = [
   'monitor',
   'settings',
   'snake',
+  'tasks',
 ];

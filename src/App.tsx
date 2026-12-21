@@ -3,9 +3,11 @@ import {
   Minimize2,
   Moon,
   Palette,
+  RefreshCw,
   Settings as SettingsIcon,
   SquareTerminal,
   Sun,
+  TriangleAlert,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
@@ -15,8 +17,10 @@ import { NotificationCenter } from './components/NotificationCenter';
 import { StartMenu } from './components/StartMenu';
 import { TopBar } from './components/TopBar';
 import { WindowLayer } from './components/WindowLayer';
-import { ACCENTS } from './lib/color';
+import { ACCENTS, accentFromHex } from './lib/color';
 import { getWorkArea } from './config/layout';
+import { DEFAULT_DOCK_SIZE, DEFAULT_INTERFACE_SCALE } from './lib/defaultData';
+import { applyUpdate, UPDATE_READY_EVENT } from './lib/pwa';
 import { useResolvedTheme } from './hooks/useResolvedTheme';
 import { useOS } from './store/useOS';
 import type { AppId, Size } from './types';
@@ -27,10 +31,12 @@ interface DesktopMenuState {
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
 export default function App() {
   const settings = useOS((state) => state.settings);
   const notifications = useOS((state) => state.notifications);
+  const persistenceError = useOS((state) => state.persistenceError);
   const updateSettings = useOS((state) => state.updateSettings);
   const resolvedTheme = useResolvedTheme(settings.theme);
 
@@ -38,6 +44,8 @@ export default function App() {
   const [startOpen, setStartOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [desktopMenu, setDesktopMenu] = useState<DesktopMenuState | null>(null);
+  const [online, setOnline] = useState<boolean>(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [updateReady, setUpdateReady] = useState(false);
   const startTriggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -53,17 +61,37 @@ export default function App() {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = resolvedTheme;
-    root.dataset.wallpaper = settings.wallpaper;
+    root.dataset.wallpaper = settings.wallpaper === 'custom' && settings.customWallpaper ? 'custom' : settings.wallpaper;
     root.dataset.accent = settings.accent;
     root.dataset.reduceMotion = String(settings.reduceMotion);
     root.dataset.highContrast = String(settings.highContrast);
     root.dataset.largeText = String(settings.largeText);
     root.dataset.reduceTransparency = String(settings.reduceTransparency);
-    const accent = ACCENTS[settings.accent];
+    root.dataset.dockSize = settings.dockSize ?? DEFAULT_DOCK_SIZE;
+    root.dataset.dnd = String(settings.doNotDisturb === true);
+    const scale = settings.interfaceScale ?? DEFAULT_INTERFACE_SCALE;
+    root.dataset.interfaceScale = String(scale);
+    if (scale === 100) {
+      root.style.removeProperty('font-size');
+    } else {
+      const base = settings.largeText ? 18 : 16;
+      root.style.fontSize = `${((base * scale) / 100).toFixed(2)}px`;
+    }
+
+    const customAccent = settings.customAccent && HEX_COLOR.test(settings.customAccent) ? settings.customAccent : null;
+    const accent = customAccent ? accentFromHex(customAccent) : ACCENTS[settings.accent];
+    root.dataset.customAccent = customAccent ? 'true' : 'false';
     root.style.setProperty('--accent', accent.hex);
     root.style.setProperty('--accent-rgb', accent.rgb);
     root.style.setProperty('--accent-hover', accent.hover);
     root.style.setProperty('--accent-soft', accent.soft);
+
+    if (settings.customWallpaper && settings.wallpaper === 'custom') {
+      root.style.setProperty('--custom-wallpaper', `url("${settings.customWallpaper}")`);
+    } else {
+      root.style.removeProperty('--custom-wallpaper');
+    }
+
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', resolvedTheme === 'dark' ? '#080b1c' : '#dbeafe');
   }, [resolvedTheme, settings]);
@@ -78,6 +106,21 @@ export default function App() {
     onResize();
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Honest online/offline indicator and service-worker update notice.
+  useEffect(() => {
+    const goOnline = () => setOnline(true);
+    const goOffline = () => setOnline(false);
+    const onUpdate = () => setUpdateReady(true);
+    window.addEventListener('online', goOnline);
+    window.addEventListener('offline', goOffline);
+    window.addEventListener(UPDATE_READY_EVENT, onUpdate);
+    return () => {
+      window.removeEventListener('online', goOnline);
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener(UPDATE_READY_EVENT, onUpdate);
+    };
   }, []);
 
   const closeMenus = useCallback(() => {
@@ -118,15 +161,56 @@ export default function App() {
     setDesktopMenu(null);
   }, []);
 
-  // Global shell shortcuts.
+  // Global shell shortcuts (command center, window management, app switching).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      const modifier = event.metaKey || event.ctrlKey;
+      if (modifier && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setStartOpen((open) => !open);
         setNotificationsOpen(false);
         setDesktopMenu(null);
         return;
+      }
+      if (modifier && event.altKey && !event.shiftKey) {
+        const state = useOS.getState();
+        const active = state.activeWindowId;
+        const workArea = getWorkArea();
+        switch (event.key) {
+          case 'ArrowLeft':
+            if (active) {
+              event.preventDefault();
+              state.snapWindow(active, 'left', workArea);
+            }
+            return;
+          case 'ArrowRight':
+            if (active) {
+              event.preventDefault();
+              state.snapWindow(active, 'right', workArea);
+            }
+            return;
+          case 'ArrowUp':
+            if (active) {
+              event.preventDefault();
+              const win = state.windows.find((entry) => entry.id === active);
+              if (win && !win.maximized) state.toggleMaximize(active, workArea);
+            }
+            return;
+          case 'ArrowDown':
+            if (active) {
+              event.preventDefault();
+              const win = state.windows.find((entry) => entry.id === active);
+              if (win?.maximized) state.toggleMaximize(active, workArea);
+              else state.minimizeWindow(active);
+            }
+            return;
+          case 'Tab':
+            event.preventDefault();
+            state.cycleWindows();
+            return;
+          default:
+            break;
+        }
       }
       if (event.key === 'Escape') {
         setStartOpen(false);
@@ -183,7 +267,7 @@ export default function App() {
         <DesktopIcons onLaunch={launchApp} />
         <div className="desktop__brand" aria-hidden="true">
           <span>FoundyOS</span>
-          <small>Glasswave · 1.0</small>
+          <small>Glasswave · 2.0</small>
         </div>
         <WindowLayer area={area} />
       </main>
@@ -193,6 +277,8 @@ export default function App() {
         notificationsOpen={notificationsOpen}
         unreadCount={unreadCount}
         resolvedTheme={resolvedTheme}
+        online={online}
+        doNotDisturb={settings.doNotDisturb === true}
         onToggleStart={toggleStart}
         onOpenSearch={() => {
           setStartOpen(true);
@@ -204,6 +290,23 @@ export default function App() {
       />
 
       <Dock startOpen={startOpen} onLaunch={launchApp} onToggleStart={toggleStart} />
+
+      {persistenceError && (
+        <div className="shell-banner shell-banner--danger" role="alert" data-testid="persistence-banner">
+          <TriangleAlert size={16} aria-hidden="true" />
+          <span>{persistenceError}</span>
+        </div>
+      )}
+
+      {updateReady && (
+        <div className="shell-banner shell-banner--info" role="status" data-testid="update-banner">
+          <RefreshCw size={15} aria-hidden="true" />
+          <span>A new version of FoundyOS is ready.</span>
+          <button type="button" className="soft-button" onClick={applyUpdate} data-testid="update-reload">
+            Reload to update
+          </button>
+        </div>
+      )}
 
       {backdropVisible && (
         <div

@@ -15,14 +15,6 @@ interface KeySpec {
   icon?: 'backspace';
 }
 
-const OPERATOR_LABELS: Record<RawOperator, string> = {
-  '+': '+',
-  '-': '−',
-  '*': '×',
-  '/': '÷',
-  '^': '^',
-};
-
 const KEY_ROWS: KeySpec[][] = [
   [
     { id: 'clear', label: 'AC', kind: 'function', ariaLabel: 'Clear' },
