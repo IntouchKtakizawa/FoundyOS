@@ -1,43 +1,19 @@
-import { Maximize2, Minus, X } from 'lucide-react';
-import { useRef } from 'react';
+import { Columns2, LayoutGrid, Maximize2, Minus, PanelsTopLeft, X } from 'lucide-react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { Calculator } from '../apps/Calculator';
-import { FileManager } from '../apps/FileManager';
-import { Settings } from '../apps/Settings';
-import { Snake } from '../apps/Snake';
-import { SystemMonitor } from '../apps/SystemMonitor';
-import { Terminal } from '../apps/Terminal';
-import { TextEditor } from '../apps/TextEditor';
+import { AppErrorBoundary } from '../apps/AppErrorBoundary';
+import { getAppComponent } from '../apps/registry';
 import { APPS } from '../config/apps';
+import { TOPBAR_HEIGHT } from '../config/layout';
+import { WORKSPACES } from '../lib/workspaces';
 import { useOS } from '../store/useOS';
-import type { AppId, Size, WindowState } from '../types';
+import type { Size, SnapZone, WindowState, WorkspaceId } from '../types';
 import { AppIcon } from './AppIcon';
 
 const RESIZE_DIRECTIONS = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const;
 type ResizeDirection = (typeof RESIZE_DIRECTIONS)[number];
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
-
-function renderApp(appId: AppId) {
-  switch (appId) {
-    case 'files':
-      return <FileManager />;
-    case 'terminal':
-      return <Terminal />;
-    case 'editor':
-      return <TextEditor />;
-    case 'calculator':
-      return <Calculator />;
-    case 'monitor':
-      return <SystemMonitor />;
-    case 'settings':
-      return <Settings />;
-    case 'snake':
-      return <Snake />;
-    default:
-      return null;
-  }
-}
 
 interface DragSession {
   pointerId: number;
@@ -53,13 +29,34 @@ interface ResizeSession extends DragSession {
   originHeight: number;
 }
 
+/** Snap target for a pointer position, using the same thresholds as the preview overlay. */
+function snapZoneAt(clientX: number, clientY: number, top: number, area: Size): SnapZone | null {
+  const edge = 14;
+  const nearTop = clientY - top <= edge;
+  const nearBottom = clientY - top >= area.height - edge;
+  const nearLeft = clientX <= edge;
+  const nearRight = clientX >= area.width - edge;
+  const third = area.height / 3;
+  const row = clientY - top < third ? 'top' : clientY - top > third * 2 ? 'bottom' : 'mid';
+  if (nearTop && nearLeft) return 'top-left';
+  if (nearTop && nearRight) return 'top-right';
+  if (nearBottom && nearLeft) return 'bottom-left';
+  if (nearBottom && nearRight) return 'bottom-right';
+  if (nearTop) return 'top';
+  if (nearBottom) return 'bottom';
+  if (nearLeft) return row === 'top' ? 'top-left' : row === 'bottom' ? 'bottom-left' : 'left';
+  if (nearRight) return row === 'top' ? 'top-right' : row === 'bottom' ? 'bottom-right' : 'right';
+  return null;
+}
+
 interface WindowFrameProps {
   win: WindowState;
   area: Size;
   active: boolean;
+  onSnapPreview?: (zone: SnapZone | null) => void;
 }
 
-export function WindowFrame({ win, area, active }: WindowFrameProps) {
+export function WindowFrame({ win, area, active, onSnapPreview }: WindowFrameProps) {
   const app = APPS[win.appId];
   const focusWindow = useOS((state) => state.focusWindow);
   const closeWindow = useOS((state) => state.closeWindow);
@@ -67,6 +64,33 @@ export function WindowFrame({ win, area, active }: WindowFrameProps) {
   const toggleMaximize = useOS((state) => state.toggleMaximize);
   const moveWindow = useOS((state) => state.moveWindow);
   const resizeWindow = useOS((state) => state.resizeWindow);
+  const snapWindow = useOS((state) => state.snapWindow);
+  const unsnapWindow = useOS((state) => state.unsnapWindow);
+  const moveWindowToWorkspace = useOS((state) => state.moveWindowToWorkspace);
+  const activeWorkspace = useOS((state) => state.activeWorkspace);
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const frameRef = useRef<HTMLElement>(null);
+  const AppComponent = getAppComponent(win.appId);
+
+  useEffect(() => {
+    if (!layoutOpen) return;
+    const close = (event: PointerEvent) => {
+      if (!frameRef.current?.querySelector('.window__layout-menu')?.contains(event.target as Node)) setLayoutOpen(false);
+    };
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [layoutOpen]);
+
+  const applySnap = (zone: SnapZone) => {
+    snapWindow(win.appId, zone, area);
+    setLayoutOpen(false);
+  };
+
+  const moveToWorkspace = (workspaceId: WorkspaceId) => {
+    moveWindowToWorkspace(win.appId, workspaceId);
+    useOS.getState().setActiveWorkspace(workspaceId);
+    setLayoutOpen(false);
+  };
 
   const dragRef = useRef<DragSession | null>(null);
   const resizeRef = useRef<ResizeSession | null>(null);
@@ -96,6 +120,7 @@ export function WindowFrame({ win, area, active }: WindowFrameProps) {
       drag.originY + (event.clientY - drag.startY),
       area,
     );
+    onSnapPreview?.(snapZoneAt(event.clientX, event.clientY, TOPBAR_HEIGHT, area));
   };
 
   const endTitleDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -104,6 +129,9 @@ export function WindowFrame({ win, area, active }: WindowFrameProps) {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+    const zone = snapZoneAt(event.clientX, event.clientY, TOPBAR_HEIGHT, area);
+    onSnapPreview?.(null);
+    if (zone) snapWindow(win.appId, zone, area);
   };
 
   const handleTitleDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
@@ -170,9 +198,10 @@ export function WindowFrame({ win, area, active }: WindowFrameProps) {
 
   return (
     <section
+      ref={frameRef}
       className={`window ${active ? 'is-active' : 'is-inactive'} ${win.maximized ? 'is-maximized' : ''} ${
         win.minimized ? 'is-minimized' : ''
-      }`}
+      } ${win.snap ? 'is-snapped' : ''}`}
       style={{ left: win.x, top: win.y, width: win.width, height: win.height, zIndex: win.z }}
       role="dialog"
       aria-label={`${app.name} window`}
@@ -182,6 +211,8 @@ export function WindowFrame({ win, area, active }: WindowFrameProps) {
       data-maximized={win.maximized ? 'true' : 'false'}
       data-minimized={win.minimized ? 'true' : 'false'}
       data-active={active ? 'true' : 'false'}
+      data-snap={win.snap ?? 'none'}
+      data-workspace={win.workspaceId ?? 'workspace-1'}
       onPointerDown={() => focusWindow(win.appId)}
     >
       <div
@@ -230,10 +261,67 @@ export function WindowFrame({ win, area, active }: WindowFrameProps) {
           <span>{app.name}</span>
         </div>
         <div className="window__title-spacer" aria-hidden="true" />
+        <div className="window__layout">
+          <button
+            type="button"
+            className={`window__layout-button ${win.snap ? 'is-active' : ''}`}
+            onClick={() => setLayoutOpen((open) => !open)}
+            aria-label={`Arrange ${app.name} window`}
+            aria-haspopup="menu"
+            aria-expanded={layoutOpen}
+            title="Snap, layout and workspaces"
+            data-testid={`window-layout-${win.appId}`}
+          >
+            <LayoutGrid size={14} aria-hidden="true" />
+          </button>
+          {layoutOpen && (
+            <div className="context-menu window__layout-menu" role="menu" aria-label={`Arrange ${app.name}`}>
+              <button type="button" role="menuitem" onClick={() => applySnap('left')} data-testid="window-snap-left">
+                <PanelsTopLeft size={15} /> Snap left half
+              </button>
+              <button type="button" role="menuitem" onClick={() => applySnap('right')} data-testid="window-snap-right">
+                <PanelsTopLeft size={15} style={{ transform: 'scaleX(-1)' }} /> Snap right half
+              </button>
+              <button type="button" role="menuitem" onClick={() => applySnap('top-left')} data-testid="window-snap-top-left">
+                <LayoutGrid size={15} /> Snap top-left quarter
+              </button>
+              <button type="button" role="menuitem" onClick={() => applySnap('bottom-right')} data-testid="window-snap-bottom-right">
+                <LayoutGrid size={15} /> Snap bottom-right quarter
+              </button>
+              {win.snap && (
+                <button type="button" role="menuitem" onClick={() => { unsnapWindow(win.appId, area); setLayoutOpen(false); }} data-testid="window-unsnap">
+                  <Columns2 size={15} /> Restore previous size
+                </button>
+              )}
+              <div className="context-menu__divider" />
+              {WORKSPACES.map((workspace) => {
+                const current = (win.workspaceId ?? 'workspace-1') === workspace.id;
+                return (
+                  <button
+                    key={workspace.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={current}
+                    disabled={current}
+                    onClick={() => moveToWorkspace(workspace.id)}
+                    data-testid={`window-move-${workspace.id}`}
+                  >
+                    <span className="workspace-dot" aria-hidden="true">{workspace.index}</span>
+                    {current ? `On ${workspace.name}` : `Move to ${workspace.name}`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="window__body" data-testid={`window-body-${win.appId}`}>
-        {renderApp(win.appId)}
+        <AppErrorBoundary appName={app.name} key={`${win.appId}-${win.launchData?.requestId ?? 0}-${win.workspaceId ?? 'workspace-1'}`}>
+          <Suspense fallback={<div className="app-loading" role="status" data-testid={`app-loading-${win.appId}`}>Opening {app.name}…</div>}>
+            <AppComponent />
+          </Suspense>
+        </AppErrorBoundary>
       </div>
 
       {!win.maximized &&

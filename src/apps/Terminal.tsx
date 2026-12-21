@@ -3,9 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent, MouseEvent } from 'react';
 import { uid } from '../lib/ids';
 import {
+  completionCandidates,
   executeCommand,
   existingFolderPath,
-  TERMINAL_COMMANDS,
 } from '../lib/terminal';
 import type { TerminalOutputKind } from '../lib/terminal';
 import { useOS } from '../store/useOS';
@@ -29,7 +29,7 @@ function shortPrompt(cwd: string): string {
 
 function welcomeLines(): TerminalLine[] {
   return [
-    { id: uid('line'), kind: 'system', text: 'FoundyOS Terminal · foundysh 1.0' },
+    { id: uid('line'), kind: 'system', text: 'FoundyOS Terminal · foundysh 1.1' },
     {
       id: uid('line'),
       kind: 'system',
@@ -51,6 +51,7 @@ export function Terminal() {
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const lastLaunchRequest = useRef<number | null>(launchRequestId);
+  const shellExtras = useRef<{ env?: Record<string, string>; aliases?: Record<string, string> }>({});
   const inputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -75,15 +76,21 @@ export function Terminal() {
     (raw: string) => {
       const command = raw.trim();
       const currentFs = useOS.getState().fs;
-      const result = executeCommand(command, { fs: currentFs, cwd });
+      const priorHistory = command === 'history -c' ? [] : history;
+      const result = executeCommand(command, {
+        fs: currentFs,
+        cwd,
+        ...shellExtras.current,
+        history: priorHistory,
+      });
       if (result.state.fs !== currentFs) {
         useOS.setState({ fs: result.state.fs });
       }
+      shellExtras.current = { env: result.state.env, aliases: result.state.aliases };
+      const nextHistory = command === 'history -c' ? [] : [...history, command].slice(-100);
       setCwd(result.state.cwd);
       setHistoryIndex(null);
-      if (command) {
-        setHistory((previous) => [...previous.filter((_, index) => index < previous.length), command].slice(-100));
-      }
+      if (command) setHistory(nextHistory);
       if (result.clear) {
         setLines([]);
         return;
@@ -97,7 +104,7 @@ export function Terminal() {
         ].slice(-250),
       );
     },
-    [cwd],
+    [cwd, history],
   );
 
   const submit = (event: FormEvent) => {
@@ -130,11 +137,32 @@ export function Terminal() {
     }
     if (event.key === 'Tab') {
       event.preventDefault();
-      const trimmed = input.trimStart();
-      if (!trimmed || trimmed.includes(' ')) return;
-      const matches = TERMINAL_COMMANDS.filter((command) => command.startsWith(trimmed));
-      if (matches.length === 1) setInput(`${matches[0]} `);
-      else if (matches.length > 1) {
+      const matches = completionCandidates(input, {
+        fs: useOS.getState().fs,
+        cwd,
+        ...shellExtras.current,
+      });
+      if (matches.length === 0) return;
+      if (matches.length === 1) {
+        const endsWithSpace = /\s$/.test(input);
+        const parts = input.trimStart().split(/\s+/);
+        const next = endsWithSpace
+          ? `${input}${matches[0]}`
+          : `${parts.slice(0, -1).join(' ')}${parts.length > 1 ? ' ' : ''}${matches[0]}`;
+        setInput(next.endsWith('/') ? next : `${next} `);
+      } else {
+        // Complete the longest shared prefix, then show all possibilities like a real shell.
+        const prefix = matches.reduce((shared, candidate) => {
+          let index = 0;
+          while (index < shared.length && shared[index] === candidate[index]) index += 1;
+          return shared.slice(0, index);
+        });
+        const endsWithSpace = /\s$/.test(input);
+        const parts = input.trimStart().split(/\s+/);
+        if (prefix.length > 0) {
+          const next = endsWithSpace ? `${input}${prefix}` : `${parts.slice(0, -1).join(' ')}${parts.length > 1 ? ' ' : ''}${prefix}`;
+          setInput(next);
+        }
         setLines((previous) => [
           ...previous,
           { id: uid('line'), kind: 'command', text: input, prompt: shortPrompt(cwd) },
@@ -201,7 +229,7 @@ export function Terminal() {
       <div className="terminal__status">
         <span className="terminal__status-left">
           <TerminalIcon size={13} aria-hidden="true" />
-          foundysh 1.0
+          foundysh 1.1
         </span>
         <span className="terminal__status-hint">
           Tab completes commands · ↑↓ history · Ctrl+L clears

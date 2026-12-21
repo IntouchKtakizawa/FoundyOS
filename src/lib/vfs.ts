@@ -164,6 +164,7 @@ export function createFile(
   parentId: string,
   rawName: string,
   content = '',
+  extra?: Pick<FSNode, 'mime' | 'size' | 'storage' | 'binary'>,
 ): { fs: FileSystemState; node: FSNode } {
   const parent = fs.nodes[parentId];
   if (!parent) throw new FileSystemError('The destination folder no longer exists.');
@@ -181,6 +182,7 @@ export function createFile(
     content,
     createdAt: now,
     updatedAt: now,
+    ...(extra ?? {}),
   };
   return { fs: { ...fs, nodes: { ...fs.nodes, [node.id]: node } }, node };
 }
@@ -319,4 +321,199 @@ export function isDescendant(fs: FileSystemState, ancestorId: string, nodeId: st
     current = fs.nodes[current.parentId];
   }
   return false;
+}
+
+export interface CopyNodeOptions {
+  /** Desired name for the copy. Defaults to the source name. */
+  name?: string;
+  /** When true, clashes get an automatic " (2)" suffix; otherwise a clash throws. */
+  unique?: boolean;
+}
+
+/**
+ * Deep-copy a file or folder subtree into a target folder. Every copied node gets a fresh id
+ * so later edits, moves or deletes never alias the source. Pure: returns a new filesystem.
+ */
+export function copyNode(
+  fs: FileSystemState,
+  id: string,
+  targetParentId: string,
+  options: CopyNodeOptions = {},
+): { fs: FileSystemState; node: FSNode; idMap: Record<string, string> } {
+  const source = fs.nodes[id];
+  if (!source) throw new FileSystemError('That item no longer exists.');
+  if (source.id === fs.rootId) throw new FileSystemError('The system root cannot be copied.');
+  const target = fs.nodes[targetParentId];
+  if (!target) throw new FileSystemError('The destination folder no longer exists.');
+  if (target.type !== 'folder') throw new FileSystemError('Items can only be copied into a folder.');
+  if (targetParentId === id || isDescendant(fs, id, targetParentId)) {
+    throw new FileSystemError('A folder cannot be copied into itself.');
+  }
+  const desired = options.name ?? source.name;
+  const name = options.unique ? uniqueName(fs, targetParentId, desired, source.type) : assertValidName(desired);
+  const clash = findChild(fs, targetParentId, name);
+  if (clash) throw new FileSystemError(`"${name}" already exists in this folder.`);
+
+  const now = Date.now();
+  const nodes = { ...fs.nodes };
+  const idMap: Record<string, string> = {};
+  const clone = (sourceId: string, parentId: string, rootName?: string): FSNode => {
+    const original = fs.nodes[sourceId];
+    const nextId = uid(original.type === 'folder' ? 'folder' : 'file');
+    idMap[sourceId] = nextId;
+    const copy: FSNode = {
+      ...original,
+      id: nextId,
+      name: rootName ?? original.name,
+      parentId,
+      createdAt: now,
+      updatedAt: now,
+    };
+    nodes[nextId] = copy;
+    if (original.type === 'folder') {
+      for (const child of Object.values(fs.nodes)) {
+        if (child.parentId === sourceId) clone(child.id, nextId);
+      }
+    }
+    return copy;
+  };
+  const node = clone(id, targetParentId, name);
+  return { fs: { ...fs, nodes }, node, idMap };
+}
+
+/** Move a file or folder into another folder, preserving its id and subtree. */
+export function moveNode(
+  fs: FileSystemState,
+  id: string,
+  targetParentId: string,
+  name?: string,
+): FileSystemState {
+  const source = fs.nodes[id];
+  if (!source) throw new FileSystemError('That item no longer exists.');
+  if (source.id === fs.rootId) throw new FileSystemError('The system root cannot be moved.');
+  const target = fs.nodes[targetParentId];
+  if (!target) throw new FileSystemError('The destination folder no longer exists.');
+  if (target.type !== 'folder') throw new FileSystemError('Items can only be moved into a folder.');
+  if (targetParentId === id || isDescendant(fs, id, targetParentId)) {
+    throw new FileSystemError('A folder cannot be moved into itself.');
+  }
+  const nextName = name === undefined ? source.name : assertValidName(name);
+  const clash = findChild(fs, targetParentId, nextName);
+  if (clash && clash.id !== id) throw new FileSystemError(`"${nextName}" already exists in this folder.`);
+  if (source.parentId === targetParentId && nextName === source.name) return fs;
+  return {
+    ...fs,
+    nodes: {
+      ...fs.nodes,
+      [id]: { ...source, name: nextName, parentId: targetParentId, updatedAt: Date.now() },
+    },
+  };
+}
+
+/** Copy an item beside itself using the familiar "Name (2)" naming scheme. */
+export function duplicateNode(fs: FileSystemState, id: string): { fs: FileSystemState; node: FSNode } {
+  const source = fs.nodes[id];
+  if (!source) throw new FileSystemError('That item no longer exists.');
+  if (!source.parentId) throw new FileSystemError('The system root cannot be duplicated.');
+  const result = copyNode(fs, id, source.parentId, { unique: true });
+  return { fs: result.fs, node: result.node };
+}
+
+/** Create a binary/large file whose bytes live in IndexedDB, keeping metadata in the filesystem. */
+export function createBinaryFile(
+  fs: FileSystemState,
+  parentId: string,
+  rawName: string,
+  meta: { mime: string; size: number },
+): { fs: FileSystemState; node: FSNode } {
+  const parent = fs.nodes[parentId];
+  if (!parent) throw new FileSystemError('The destination folder no longer exists.');
+  if (parent.type !== 'folder') throw new FileSystemError('Files cannot contain other items.');
+  const name = assertValidName(rawName);
+  if (findChild(fs, parentId, name)) throw new FileSystemError(`"${name}" already exists in this folder.`);
+  const now = Date.now();
+  const node: FSNode = {
+    id: uid('file'),
+    name,
+    type: 'file',
+    parentId,
+    content: '',
+    createdAt: now,
+    updatedAt: now,
+    mime: meta.mime,
+    size: Math.max(0, Math.round(meta.size)),
+    storage: 'idb',
+    binary: true,
+  };
+  return { fs: { ...fs, nodes: { ...fs.nodes, [node.id]: node } }, node };
+}
+
+/** Return a detached snapshot of a subtree for the Recycle Bin. */
+export function snapshotSubtree(fs: FileSystemState, id: string): Record<string, FSNode> {
+  const snapshot: Record<string, FSNode> = {};
+  for (const nodeId of getSubtreeIds(fs, id)) snapshot[nodeId] = { ...fs.nodes[nodeId] };
+  return snapshot;
+}
+
+/**
+ * Reinsert a trashed subtree under a destination folder. If any original ids clash with existing
+ * nodes (rare, since deletion removes them) or the name is taken, fresh ids and a unique suffix
+ * are used so restore never overwrites live data.
+ */
+export function restoreSubtree(
+  fs: FileSystemState,
+  rootId: string,
+  nodes: Record<string, FSNode>,
+  targetParentId: string,
+): { fs: FileSystemState; node: FSNode } {
+  const source = nodes[rootId];
+  if (!source) throw new FileSystemError('That Recycle Bin item is incomplete.');
+  const target = fs.nodes[targetParentId];
+  if (!target) throw new FileSystemError('The original folder no longer exists.');
+  if (target.type !== 'folder') throw new FileSystemError('Items can only be restored into a folder.');
+  const idMap: Record<string, string> = {};
+  const taken = new Set(Object.keys(fs.nodes));
+  for (const oldId of getSubtreeIds({ nodes, rootId }, rootId)) {
+    let nextId = oldId;
+    // Root ids are generally free again; internal ids clash only if something else took them.
+    if (taken.has(nextId)) nextId = uid(nodes[oldId].type === 'folder' ? 'folder' : 'file');
+    taken.add(nextId);
+    idMap[oldId] = nextId;
+  }
+  const name = uniqueName(fs, targetParentId, source.name, source.type);
+  const now = Date.now();
+  const nextNodes: Record<string, FSNode> = { ...fs.nodes };
+  const visit = (oldId: string) => {
+    const original = nodes[oldId];
+    const mappedId = idMap[oldId];
+    const parentId = oldId === rootId ? targetParentId : idMap[original.parentId ?? ''];
+    nextNodes[mappedId] = {
+      ...original,
+      id: mappedId,
+      name: oldId === rootId ? name : original.name,
+      parentId: parentId ?? targetParentId,
+      updatedAt: oldId === rootId ? now : original.updatedAt,
+    };
+    for (const child of Object.values(nodes)) {
+      if (child.parentId === oldId) visit(child.id);
+    }
+  };
+  visit(rootId);
+  return { fs: { ...fs, nodes: nextNodes }, node: nextNodes[idMap[rootId]] };
+}
+
+/** Count nodes and bytes for the storage panel. */
+export function filesystemStats(fs: FileSystemState): { files: number; folders: number; textBytes: number } {
+  let files = 0;
+  let folders = 0;
+  let textBytes = 0;
+  for (const node of Object.values(fs.nodes)) {
+    if (node.id === fs.rootId) continue;
+    if (node.type === 'folder') folders += 1;
+    else {
+      files += 1;
+      textBytes += node.storage === 'idb' ? 0 : new Blob([node.content]).size;
+    }
+  }
+  return { files, folders, textBytes };
 }

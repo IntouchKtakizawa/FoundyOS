@@ -1,14 +1,26 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Activity,
+  BookOpen,
   Calculator,
+  CalendarDays,
+  Clock3,
+  Code2,
   FolderOpen,
   Gamepad2,
+  Image,
+  ListChecks,
+  Music2,
   NotebookPen,
+  Paintbrush,
   Settings,
+  ShoppingBag,
   SquareTerminal,
+  StickyNote,
 } from 'lucide-react';
 import type { AppId, Size } from '../types';
+
+export type AppCategory = 'System' | 'Productivity' | 'Creative' | 'Media' | 'Utilities' | 'Games';
 
 export interface AppDefinition {
   id: AppId;
@@ -20,6 +32,10 @@ export interface AppDefinition {
   glow: string;
   defaultSize: Size;
   minSize: Size;
+  category: AppCategory;
+  keywords: string;
+  /** Core apps are part of the shell and cannot be removed from Foundy Store. */
+  core?: boolean;
 }
 
 export const APPS: Record<AppId, AppDefinition> = {
@@ -32,6 +48,9 @@ export const APPS: Record<AppId, AppDefinition> = {
     glow: 'rgba(245, 158, 11, 0.38)',
     defaultSize: { width: 980, height: 620 },
     minSize: { width: 560, height: 400 },
+    category: 'System',
+    keywords: 'explorer folder file manager browse documents storage recycle trash upload download',
+    core: true,
   },
   terminal: {
     id: 'terminal',
@@ -42,6 +61,9 @@ export const APPS: Record<AppId, AppDefinition> = {
     glow: 'rgba(100, 116, 139, 0.4)',
     defaultSize: { width: 780, height: 480 },
     minSize: { width: 440, height: 300 },
+    category: 'System',
+    keywords: 'shell console command line foundysh cli pipe alias environment',
+    core: true,
   },
   editor: {
     id: 'editor',
@@ -52,6 +74,9 @@ export const APPS: Record<AppId, AppDefinition> = {
     glow: 'rgba(59, 130, 246, 0.4)',
     defaultSize: { width: 900, height: 600 },
     minSize: { width: 480, height: 340 },
+    category: 'Productivity',
+    keywords: 'text notes write markdown document notepad plain editor',
+    core: true,
   },
   calculator: {
     id: 'calculator',
@@ -62,6 +87,9 @@ export const APPS: Record<AppId, AppDefinition> = {
     glow: 'rgba(139, 92, 246, 0.42)',
     defaultSize: { width: 360, height: 600 },
     minSize: { width: 312, height: 500 },
+    category: 'Utilities',
+    keywords: 'math arithmetic numbers calculate sum',
+    core: true,
   },
   monitor: {
     id: 'monitor',
@@ -72,6 +100,9 @@ export const APPS: Record<AppId, AppDefinition> = {
     glow: 'rgba(16, 185, 129, 0.4)',
     defaultSize: { width: 920, height: 630 },
     minSize: { width: 560, height: 420 },
+    category: 'System',
+    keywords: 'cpu ram memory performance activity task manager simulated',
+    core: true,
   },
   settings: {
     id: 'settings',
@@ -82,6 +113,9 @@ export const APPS: Record<AppId, AppDefinition> = {
     glow: 'rgba(100, 116, 139, 0.4)',
     defaultSize: { width: 890, height: 640 },
     minSize: { width: 560, height: 420 },
+    category: 'System',
+    keywords: 'preferences theme wallpaper accent accessibility display appearance storage privacy backup',
+    core: true,
   },
   snake: {
     id: 'snake',
@@ -92,9 +126,134 @@ export const APPS: Record<AppId, AppDefinition> = {
     glow: 'rgba(34, 197, 94, 0.4)',
     defaultSize: { width: 580, height: 700 },
     minSize: { width: 420, height: 580 },
+    category: 'Games',
+    keywords: 'game arcade play high score fun classic',
+  },
+  notes: {
+    id: 'notes',
+    name: 'Foundy Notes',
+    description: 'Rich-text notes with folders and automatic saving',
+    icon: StickyNote,
+    tile: 'linear-gradient(145deg, #fde68a 0%, #f59e0b 52%, #c2410c 100%)',
+    glow: 'rgba(245, 158, 11, 0.4)',
+    defaultSize: { width: 960, height: 640 },
+    minSize: { width: 520, height: 380 },
+    category: 'Productivity',
+    keywords: 'notes rich text writing folders autosave memo journal',
+  },
+  code: {
+    id: 'code',
+    name: 'Foundy Code',
+    description: 'A focused code editor with tabs, highlighting and folders',
+    icon: Code2,
+    tile: 'linear-gradient(145deg, #67e8f9 0%, #0ea5e9 50%, #1d4ed8 100%)',
+    glow: 'rgba(14, 165, 233, 0.42)',
+    defaultSize: { width: 1020, height: 660 },
+    minSize: { width: 560, height: 400 },
+    category: 'Productivity',
+    keywords: 'code editor syntax highlight programming tabs files developer',
+  },
+  paint: {
+    id: 'paint',
+    name: 'Foundy Paint',
+    description: 'Draw, sketch and export layered artwork',
+    icon: Paintbrush,
+    tile: 'linear-gradient(145deg, #f9a8d4 0%, #ec4899 50%, #9d174d 100%)',
+    glow: 'rgba(236, 72, 153, 0.42)',
+    defaultSize: { width: 990, height: 650 },
+    minSize: { width: 560, height: 420 },
+    category: 'Creative',
+    keywords: 'paint draw brush shapes layers canvas image art sketch',
+  },
+  media: {
+    id: 'media',
+    name: 'Foundy Media',
+    description: 'Play local audio and video from your files',
+    icon: Music2,
+    tile: 'linear-gradient(145deg, #a5b4fc 0%, #6366f1 50%, #312e81 100%)',
+    glow: 'rgba(99, 102, 241, 0.42)',
+    defaultSize: { width: 900, height: 610 },
+    minSize: { width: 520, height: 400 },
+    category: 'Media',
+    keywords: 'music audio video player playlist film song media',
+  },
+  photos: {
+    id: 'photos',
+    name: 'Foundy Photos',
+    description: 'Browse, view and showcase your images',
+    icon: Image,
+    tile: 'linear-gradient(145deg, #6ee7b7 0%, #14b8a6 52%, #0f766e 100%)',
+    glow: 'rgba(20, 184, 166, 0.42)',
+    defaultSize: { width: 980, height: 640 },
+    minSize: { width: 520, height: 400 },
+    category: 'Media',
+    keywords: 'gallery image photo picture viewer slideshow wallpaper',
+  },
+  calendar: {
+    id: 'calendar',
+    name: 'Foundy Calendar',
+    description: 'Plan events and get local reminders',
+    icon: CalendarDays,
+    tile: 'linear-gradient(145deg, #fca5a5 0%, #ef4444 52%, #991b1b 100%)',
+    glow: 'rgba(239, 68, 68, 0.4)',
+    defaultSize: { width: 960, height: 640 },
+    minSize: { width: 520, height: 400 },
+    category: 'Productivity',
+    keywords: 'calendar events schedule reminders agenda month planner',
+  },
+  tasks: {
+    id: 'tasks',
+    name: 'Foundy Tasks',
+    description: 'Organize tasks with priorities and deadlines',
+    icon: ListChecks,
+    tile: 'linear-gradient(145deg, #93c5fd 0%, #3b82f6 52%, #1e40af 100%)',
+    glow: 'rgba(59, 130, 246, 0.42)',
+    defaultSize: { width: 820, height: 600 },
+    minSize: { width: 460, height: 380 },
+    category: 'Productivity',
+    keywords: 'tasks todo priorities deadlines checklist project management',
+  },
+  clock: {
+    id: 'clock',
+    name: 'Foundy Clock',
+    description: 'Stopwatch, countdown timer and world clock',
+    icon: Clock3,
+    tile: 'linear-gradient(145deg, #c4b5fd 0%, #7c3aed 52%, #4c1d95 100%)',
+    glow: 'rgba(124, 58, 237, 0.42)',
+    defaultSize: { width: 780, height: 560 },
+    minSize: { width: 440, height: 380 },
+    category: 'Utilities',
+    keywords: 'clock stopwatch timer world time alarm countdown',
+  },
+  store: {
+    id: 'store',
+    name: 'Foundy Store',
+    description: 'Install and manage FoundyOS applications',
+    icon: ShoppingBag,
+    tile: 'linear-gradient(145deg, #f0abfc 0%, #d946ef 52%, #86198f 100%)',
+    glow: 'rgba(217, 70, 239, 0.4)',
+    defaultSize: { width: 920, height: 640 },
+    minSize: { width: 500, height: 400 },
+    category: 'System',
+    keywords: 'store apps install remove catalogue marketplace applications',
+    core: true,
+  },
+  help: {
+    id: 'help',
+    name: 'Foundy Help',
+    description: 'Interactive guides for every corner of FoundyOS',
+    icon: BookOpen,
+    tile: 'linear-gradient(145deg, #99f6e4 0%, #14b8a6 52%, #115e59 100%)',
+    glow: 'rgba(20, 184, 166, 0.42)',
+    defaultSize: { width: 900, height: 620 },
+    minSize: { width: 500, height: 380 },
+    category: 'System',
+    keywords: 'help documentation guide tutorial learn manual tips shortcuts',
+    core: true,
   },
 };
 
+/** Original apps come first so compact phone dock layouts keep them immediately reachable. */
 export const APP_ORDER: AppId[] = [
   'files',
   'terminal',
@@ -103,4 +262,22 @@ export const APP_ORDER: AppId[] = [
   'monitor',
   'settings',
   'snake',
+  'notes',
+  'code',
+  'paint',
+  'media',
+  'photos',
+  'calendar',
+  'tasks',
+  'clock',
+  'store',
+  'help',
 ];
+
+export const APP_IDS = APP_ORDER;
+
+export const CORE_APPS: AppId[] = APP_ORDER.filter((id) => APPS[id].core);
+
+export function isAppId(value: unknown): value is AppId {
+  return typeof value === 'string' && (APP_ORDER as string[]).includes(value);
+}

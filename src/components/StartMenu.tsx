@@ -9,15 +9,6 @@ import type { AppId, FSNode } from '../types';
 import { AppIcon } from './AppIcon';
 import { BrandMark } from './BrandMark';
 
-const APP_KEYWORDS: Record<AppId, string> = {
-  files: 'explorer folder file manager browse documents storage',
-  terminal: 'shell console command line foundysh cli',
-  editor: 'text notes write markdown document notepad',
-  calculator: 'math arithmetic numbers calculate sum',
-  monitor: 'cpu ram memory performance activity task manager simulated',
-  settings: 'preferences theme wallpaper accent accessibility display appearance',
-  snake: 'game arcade play high score fun classic',
-};
 
 type StartItem =
   | { kind: 'app'; key: string; appId: AppId }
@@ -29,6 +20,9 @@ interface StartMenuProps {
 
 export function StartMenu({ onClose }: StartMenuProps) {
   const fs = useOS((state) => state.fs);
+  const removedApps = useOS((state) => state.preferences.removedApps);
+  // Apps removed from the Store disappear from the Start menu too until they are installed again.
+  const installedOrder = useMemo(() => APP_ORDER.filter((id) => !removedApps.includes(id)), [removedApps]);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -42,11 +36,11 @@ export function StartMenu({ onClose }: StartMenuProps) {
 
   const appResults = useMemo(() => {
     if (!needle) return [];
-    return APP_ORDER.filter((appId) => {
+    return installedOrder.filter((appId) => {
       const app = APPS[appId];
-      return `${app.name} ${app.description} ${APP_KEYWORDS[appId]}`.toLowerCase().includes(needle);
+      return `${app.name} ${app.description} ${app.keywords} ${app.category}`.toLowerCase().includes(needle);
     });
-  }, [needle]);
+  }, [needle, installedOrder]);
 
   const fileResults = useMemo(
     () => (needle ? searchNodes(fs, needle, 5) : []),
@@ -70,7 +64,7 @@ export function StartMenu({ onClose }: StartMenuProps) {
       ];
     }
     return [
-      ...APP_ORDER.map((appId) => ({ kind: 'app' as const, key: `app-${appId}`, appId })),
+      ...installedOrder.map((appId) => ({ kind: 'app' as const, key: `app-${appId}`, appId })),
       ...recentFiles.map((node) => ({ kind: 'file' as const, key: `file-${node.id}`, node })),
     ];
   }, [needle, appResults, fileResults, recentFiles]);
@@ -249,10 +243,10 @@ export function StartMenu({ onClose }: StartMenuProps) {
             <section className="start__section" aria-label="Pinned apps">
               <div className="start__section-head">
                 <span>Pinned</span>
-                <small>{APP_ORDER.length} apps</small>
+                <small>{installedOrder.length} apps</small>
               </div>
               <div className="start__pinned">
-                {APP_ORDER.map((appId, index) => {
+                {installedOrder.map((appId, index) => {
                   const app = APPS[appId];
                   const active = activeIndex === index;
                   return (
@@ -281,7 +275,7 @@ export function StartMenu({ onClose }: StartMenuProps) {
                 </div>
                 <div className="start__recent">
                   {recentFiles.map((node, fileIndex) => {
-                    const index = APP_ORDER.length + fileIndex;
+                    const index = installedOrder.length + fileIndex;
                     const active = activeIndex === index;
                     return (
                       <button
@@ -312,7 +306,7 @@ export function StartMenu({ onClose }: StartMenuProps) {
       <footer className="start__footer">
         <span className="start__footer-user">
           <BrandMark size={22} />
-          <span>FoundyOS 1.0</span>
+          <span>FoundyOS 1.1</span>
           <span className="start__footer-dot" aria-hidden="true">
             ·
           </span>

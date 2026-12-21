@@ -1,6 +1,6 @@
 import { CheckSquare, FileText, FolderOpen } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { DragEvent as ReactDragEvent, KeyboardEvent } from 'react';
 import { HOME_PATH, getNodeByPath } from '../lib/vfs';
 import { useOS } from '../store/useOS';
 import type { AppId } from '../types';
@@ -20,7 +20,11 @@ interface Shortcut {
 
 export function DesktopIcons({ onLaunch }: DesktopIconsProps) {
   const fs = useOS((state) => state.fs);
+  const desktopOrder = useOS((state) => state.preferences.desktopOrder);
+  const reorderDesktop = useOS((state) => state.reorderDesktop);
   const [selected, setSelected] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropId, setDropId] = useState<string | null>(null);
 
   const shortcuts = useMemo<Shortcut[]>(() => {
     const list: Shortcut[] = [
@@ -69,6 +73,27 @@ export function DesktopIcons({ onLaunch }: DesktopIconsProps) {
     return list;
   }, [fs, onLaunch]);
 
+  // Apply the saved order; ids missing from the preference keep their default relative position at the end.
+  const orderedShortcuts = useMemo(() => {
+    const rank = (id: string) => {
+      const index = desktopOrder.indexOf(id);
+      return index === -1 ? desktopOrder.length + shortcuts.findIndex((item) => item.id === id) : index;
+    };
+    return [...shortcuts].sort((a, b) => rank(a.id) - rank(b.id));
+  }, [shortcuts, desktopOrder]);
+
+  const handleDrop = (event: ReactDragEvent<HTMLButtonElement>, targetId: string) => {
+    event.preventDefault();
+    const sourceId = dragId ?? event.dataTransfer.getData('text/plain');
+    setDropId(null);
+    setDragId(null);
+    if (!sourceId || sourceId === targetId) return;
+    const ids = orderedShortcuts.map((item) => item.id).filter((id) => id !== sourceId);
+    const targetIndex = ids.indexOf(targetId);
+    ids.splice(targetIndex + 1, 0, sourceId);
+    reorderDesktop(ids);
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, shortcut: Shortcut) => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -78,7 +103,7 @@ export function DesktopIcons({ onLaunch }: DesktopIconsProps) {
 
   return (
     <div className="desktop-icons" role="list" aria-label="Desktop shortcuts" data-testid="desktop-icons">
-      {shortcuts.map((shortcut) => {
+      {orderedShortcuts.map((shortcut) => {
         const Icon = shortcut.icon;
         const isSelected = selected === shortcut.id;
         return (
@@ -86,7 +111,30 @@ export function DesktopIcons({ onLaunch }: DesktopIconsProps) {
             key={shortcut.id}
             type="button"
             role="listitem"
-            className={`desktop-icon ${isSelected ? 'is-selected' : ''}`}
+            draggable
+            className={`desktop-icon ${isSelected ? 'is-selected' : ''} ${dragId === shortcut.id ? 'is-dragging' : ''} ${
+              dropId === shortcut.id ? 'is-drop-target' : ''
+            }`}
+            onDragStart={(event) => {
+              setDragId(shortcut.id);
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('text/plain', shortcut.id);
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              event.dataTransfer.dropEffect = 'move';
+              if (dropId !== shortcut.id) setDropId(shortcut.id);
+            }}
+            onDragLeave={() => setDropId((current) => (current === shortcut.id ? null : current))}
+            onDrop={(event) => {
+              event.stopPropagation();
+              handleDrop(event, shortcut.id);
+            }}
+            onDragEnd={() => {
+              setDragId(null);
+              setDropId(null);
+            }}
             onClick={(event) => {
               event.stopPropagation();
               setSelected(shortcut.id);
