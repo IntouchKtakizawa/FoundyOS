@@ -610,3 +610,89 @@ describe('persistence boundary', () => {
     expect(reloaded.useOS.getState().windows).toEqual([]);
   });
 });
+
+describe('Recycle Bin actions', () => {
+  beforeEach(() => {
+    useOS.setState({ trash: [] });
+  });
+
+  it('moves a deleted folder and its children into the bin and restores the whole subtree', () => {
+    const folder = store().fsCreateFolder('user', 'Archive');
+    const notes = store().fsCreateFile(folder.id, 'notes.txt', 'keep me');
+    const other = store().fsCreateFile(folder.id, 'other.txt', 'sibling');
+    store().fsDeleteNode(folder.id);
+
+    expect(store().fs.nodes[folder.id]).toBeUndefined();
+    const [entry] = store().trash;
+    // The entry is keyed by the deleted root's id so restoreSubtree can find the subtree root,
+    // and so the persisted Recycle Bin accepts it on the next load.
+    expect(entry.id).toBe(folder.id);
+    expect(entry).toMatchObject({
+      name: 'Archive',
+      type: 'folder',
+      originalParentId: 'user',
+      originalPath: '/home/foundy/Archive',
+    });
+    expect(Object.keys(entry.nodes).sort()).toEqual([folder.id, notes.id, other.id].sort());
+
+    const restored = store().fsRestoreTrash(entry.id);
+    expect(restored.id).toBe(folder.id);
+    expect(restored.parentId).toBe('user');
+    expect(store().trash).toEqual([]);
+    expect(getNodeByPath(store().fs, '/home/foundy/Archive/notes.txt')?.content).toBe('keep me');
+    expect(getNodeByPath(store().fs, '/home/foundy/Archive/other.txt')?.content).toBe('sibling');
+    expect(getChildren(store().fs, folder.id).map((node) => node.name).sort()).toEqual(['notes.txt', 'other.txt']);
+  });
+
+  it('never overwrites live files, and an orphaned child falls back to the home folder on restore', () => {
+    const original = store().fsCreateFile('documents', 'Plan.txt', 'v1');
+    store().fsDeleteNode(original.id);
+    const replacement = store().fsCreateFile('documents', 'Plan.txt', 'v2');
+
+    const restored = store().fsRestoreTrash(original.id);
+    expect(restored.name).toBe('Plan (2).txt');
+    expect(restored.content).toBe('v1');
+    expect(restored.parentId).toBe('documents');
+    // The replacement keeps its name and content.
+    expect(store().fs.nodes[replacement.id]).toMatchObject({ name: 'Plan.txt', content: 'v2' });
+
+    // A file deleted from inside a folder that was itself deleted afterwards.
+    const temp = store().fsCreateFolder('user', 'Temp');
+    const nested = store().fsCreateFile(temp.id, 'nested.txt', 'deep');
+    store().fsDeleteNode(nested.id);
+    store().fsDeleteNode(temp.id);
+    const entry = store().trash.find((item) => item.id === nested.id)!;
+    expect(entry.originalParentId).toBe(temp.id);
+    expect(entry.originalPath).toBe('/home/foundy/Temp/nested.txt');
+    // The original folder is gone, so the restore lands in /home/foundy instead of failing.
+    const rescued = store().fsRestoreTrash(nested.id);
+    expect(rescued.parentId).toBe('user');
+    expect(getNodeByPath(store().fs, '/home/foundy/nested.txt')?.content).toBe('deep');
+    // Deleting another copy of the same item id replaces the older bin entry rather than duplicating it.
+    store().fsDeleteNode(rescued.id);
+    expect(store().trash.filter((item) => item.id === rescued.id)).toHaveLength(1);
+  });
+
+  it('deletes one entry forever and empties the rest of the bin', async () => {
+    const one = store().fsCreateFile('user', 'one.txt', '1');
+    const two = store().fsCreateFile('user', 'two.txt', '2');
+    const folder = store().fsCreateFolder('user', 'Junk');
+    const inner = store().fsCreateFile(folder.id, 'inner.txt', '3');
+    for (const id of [one.id, two.id, folder.id]) store().fsDeleteNode(id);
+    expect(store().trash.map((item) => item.id)).toEqual([folder.id, two.id, one.id]);
+
+    await store().fsDeleteForever(two.id);
+    expect(store().trash.map((item) => item.id)).toEqual([folder.id, one.id]);
+    // Deleting a missing entry is a harmless no-op.
+    await store().fsDeleteForever('does-not-exist');
+    expect(store().trash).toHaveLength(2);
+
+    await store().fsEmptyTrash();
+    expect(store().trash).toEqual([]);
+    // Permanently deleted items stay absent: none of them resurface anywhere in the tree.
+    for (const id of [one.id, two.id, folder.id, inner.id]) expect(store().fs.nodes[id]).toBeUndefined();
+    expect(getNodeByPath(store().fs, '/home/foundy/one.txt')).toBeUndefined();
+    expect(getNodeByPath(store().fs, '/home/foundy/Junk')).toBeUndefined();
+    expect(getChildren(store().fs, 'user').map((node) => node.name)).not.toContain('Junk');
+  });
+});

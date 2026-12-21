@@ -18,7 +18,7 @@ test.describe('desktop shell', () => {
   test('loads the desktop with top bar, dock, shortcuts and default theme', async ({ page }) => {
     await gotoDesktop(page);
 
-    await expect(page).toHaveTitle('FoundyOS');
+    await expect(page).toHaveTitle('FoundyOS 1.1 — Wavecrest');
     await expect(page.getByTestId('clock')).toBeVisible();
     await expect(page.getByTestId('desktop-icons')).toBeVisible();
     for (const icon of ['files', 'projects', 'welcome', 'todo']) {
@@ -166,28 +166,51 @@ test.describe('desktop shell', () => {
     await expect(page.getByTestId('dock-files')).not.toHaveClass(/is-open/);
   });
 
-  test('dragging a window is clamped to the work area', async ({ page }) => {
+  test('dragging a window to a screen edge snaps it, and dragging away keeps it inside the work area', async ({ page }) => {
     await gotoDesktop(page);
     const files = await launchFromDock(page, 'files');
     const title = page.getByTestId('titlebar-files');
-    const box = await boundingBoxOf(title);
-    const grabX = box.x + box.width * 0.6;
-    const grabY = box.y + box.height / 2;
-
-    // Try to throw the window far off the top-left corner.
-    await drag(page, { x: grabX, y: grabY }, { x: -200, y: -200 });
-    const clampedTopLeft = await boundingBoxOf(files);
-    expectClose(clampedTopLeft.x, 0, 0.6);
-    expectClose(clampedTopLeft.y, 44, 0.6);
-
-    // Try to throw it far off the bottom-right corner.
-    const currentTitle = await centerOf(title);
-    await drag(page, { x: currentTitle.x, y: currentTitle.y }, { x: 4000, y: 4000 });
-    const clampedBottomRight = await boundingBoxOf(files);
     const viewport = page.viewportSize();
     if (!viewport) throw new Error('The test viewport is not configured.');
-    expectClose(clampedBottomRight.x + clampedBottomRight.width, viewport.width, 1);
-    expectClose(clampedBottomRight.y + clampedBottomRight.height, viewport.height - 92, 1);
+    // Top bar is 44px tall; the work area stops 92px above the bottom (dock reserve).
+    const workTop = 44;
+    const workBottom = viewport.height - 92;
+    const workHeight = workBottom - workTop;
+
+    // Throw the window at the left edge, mid-height → it snaps to the left half.
+    let box = await boundingBoxOf(title);
+    await drag(
+      page,
+      { x: box.x + box.width * 0.6, y: box.y + box.height / 2 },
+      { x: -200, y: workTop + workHeight / 2 },
+    );
+    await expect(files).toHaveAttribute('data-snap', 'left');
+    const snapped = await boundingBoxOf(files);
+    expectClose(snapped.x, 0, 1);
+    expectClose(snapped.y, workTop, 1);
+    expectClose(snapped.width, viewport.width / 2, 1.5);
+    expectClose(snapped.height, workHeight, 1.5);
+
+    // Drag the snapped window away from the edge: it unsnaps and follows the pointer.
+    box = await boundingBoxOf(title);
+    await drag(page, { x: box.x + 120, y: box.y + box.height / 2 }, { x: 520, y: 260 });
+    await expect(files).toHaveAttribute('data-snap', 'none');
+    const moved = await boundingBoxOf(files);
+    expectClose(moved.x, 400, 1.5);
+
+    // Push the title bar past the bottom-right, but outside the 14px snap edge:
+    // the window is clamped inside the work area instead of leaving it or snapping.
+    box = await boundingBoxOf(title);
+    await drag(
+      page,
+      { x: box.x + box.width * 0.5, y: box.y + box.height / 2 },
+      { x: viewport.width - 30, y: workBottom - 30 },
+    );
+    await expect(files).toHaveAttribute('data-snap', 'none');
+    const clamped = await boundingBoxOf(files);
+    expectClose(clamped.x + clamped.width, viewport.width, 1);
+    expectClose(clamped.y + clamped.height, workBottom, 1);
+    expect(clamped.x).toBeGreaterThan(0);
   });
 
   test('window session changes alone never write to localStorage', async ({ page }) => {

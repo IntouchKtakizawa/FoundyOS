@@ -84,6 +84,16 @@ export async function boundingBoxOf(locator: Locator): Promise<{ x: number; y: n
  * early measurement could catch the window mid-scale.
  */
 export async function stableBox(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  // Wait for the element's own CSS animations (e.g. the "window-in" scale-in) to finish first.
+  // Two samples taken during the first frames of an animation can match while the window is
+  // still scaled down by its transform, which would record a shifted x/y (caught by the
+  // session-restore geometry check: 780 px × 0.035 / 2 = 13.65 px).
+  await locator
+    .evaluate(async (element) => {
+      const animations = typeof element.getAnimations === 'function' ? element.getAnimations() : [];
+      await Promise.all(animations.map((animation) => animation.finished.catch(() => undefined)));
+    })
+    .catch(() => undefined);
   const same = (a: Box | null, b: Box) =>
     a !== null &&
     Math.abs(a.x - b.x) < 0.05 &&
